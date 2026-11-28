@@ -1,2 +1,2 @@
-export { statsKeys, type MyStatsFilters } from './keys';
+export { statsKeys, type MatchupOpponentFilter, type MyStatsFilters } from './keys';
 export { statsQueries } from './queries';

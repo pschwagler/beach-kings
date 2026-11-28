@@ -40,6 +40,7 @@ export interface MyStatsRelationStat {
   readonly games_played: number;
   readonly wins: number;
   readonly losses: number;
+  readonly ties?: number;
   readonly win_rate: number;
 }
 
@@ -53,4 +54,50 @@ export interface MyStatsPayload {
   readonly partners: readonly MyStatsRelationStat[];
   readonly opponents: readonly MyStatsRelationStat[];
   readonly elo_timeline: readonly EloTimelinePoint[];
+}
+
+export interface MyStatsMatchupPlayer {
+  readonly player_id: number | null;
+  readonly name: string;
+}
+
+export interface MyStatsMatchupRecord {
+  readonly games_played: number;
+  readonly wins: number;
+  readonly losses: number;
+  readonly ties: number;
+  readonly win_rate: number;
+  readonly avg_point_diff: number;
+}
+
+export interface MyStatsMatchupRow extends MyStatsMatchupRecord {
+  readonly players: readonly MyStatsMatchupPlayer[];
+}
+
+export interface MyStatsPartnerMatchups {
+  readonly partner: MyStatsMatchupPlayer;
+  readonly record: MyStatsMatchupRecord;
+  readonly teams: readonly MyStatsMatchupRow[];
+  readonly opponents: readonly MyStatsMatchupRow[];
+}
+
+export interface MyStatsMatchupGame {
+  readonly id: number;
+  readonly session_date: string | null;
+  readonly my_score: number;
+  readonly opponent_score: number;
+  readonly result: 'W' | 'L' | 'D';
+  readonly opponents: readonly MyStatsMatchupPlayer[];
+}
+
+export interface MyStatsMatchupCursor {
+  readonly session_date: string | null;
+  readonly id: number;
+}
+
+export interface MyStatsMatchupHistory {
+  readonly partner: MyStatsMatchupPlayer;
+  readonly opponents: readonly MyStatsMatchupPlayer[];
+  readonly games: readonly MyStatsMatchupGame[];
+  readonly next_cursor: MyStatsMatchupCursor | null;
 }

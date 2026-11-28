@@ -15,6 +15,8 @@ describe('private Query key namespaces', () => {
       dashboardKeys.courts(12, null, 'socal_sd'),
       dashboardKeys.matches(12, 44),
       statsKeys.my(12, { days: 30 }),
+      statsKeys.partner(12, 44, { days: 30 }),
+      statsKeys.partnerGames(12, 44, { opponent_id: 4, second_opponent_id: null }, { days: 30 }),
       leagueKeys.userLeagues(12),
       leagueKeys.findLeagues(12, { q: 'open' }),
       leagueKeys.detail(12, 8),
@@ -36,6 +38,22 @@ describe('private Query key namespaces', () => {
     );
     expect(leagueKeys.detail(1, 8)).not.toEqual(leagueKeys.detail(2, 8));
     expect(statsKeys.my(1)).not.toEqual(statsKeys.my(2));
+    expect(statsKeys.partner(1, 44)).not.toEqual(statsKeys.partner(2, 44));
+  });
+
+  it('separates partner records by partner, period, and league', () => {
+    const key = statsKeys.partner(12, 44, { days: 30, league_id: 8 });
+    expect(key).not.toEqual(statsKeys.partner(12, 45, { days: 30, league_id: 8 }));
+    expect(key).not.toEqual(statsKeys.partner(12, 44, { days: 90, league_id: 8 }));
+    expect(key).not.toEqual(statsKeys.partner(12, 44, { days: 30 }));
+  });
+
+  it('caches an individual’s games separately from an exact opponent pair', () => {
+    const single = { opponent_id: 4, second_opponent_id: null };
+    const pair = { opponent_id: 4, second_opponent_id: 8 };
+    expect(statsKeys.partnerGames(12, 44, single, {})).not.toEqual(
+      statsKeys.partnerGames(12, 44, pair, {}),
+    );
   });
 
   it('keeps the locations catalog public and account independent', () => {

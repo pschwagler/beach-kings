@@ -9,11 +9,10 @@
 import { useState, useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
-import { statsQueries } from '@/features/stats';
+import { statsQueries, type MyStatsFilters } from '@/features/stats';
 import type { MyStatsPayload } from '@beach-kings/shared';
 
 export type TimeFilter = '30d' | '90d' | '1y' | 'all';
-export type BreakdownTab = 'partners' | 'opponents';
 
 export interface UseMyStatsScreenResult {
   readonly stats: MyStatsPayload | null;
@@ -22,10 +21,9 @@ export interface UseMyStatsScreenResult {
   readonly isRefreshing: boolean;
   readonly timeFilter: TimeFilter;
   readonly leagueFilter: number | null;
-  readonly breakdownTab: BreakdownTab;
+  readonly filters: MyStatsFilters;
   readonly setTimeFilter: (t: TimeFilter) => void;
   readonly setLeagueFilter: (id: number | null) => void;
-  readonly setBreakdownTab: (tab: BreakdownTab) => void;
   readonly onRefresh: () => void;
   readonly onRetry: () => void;
 }
@@ -46,7 +44,6 @@ export function useMyStatsScreen(): UseMyStatsScreenResult {
   const { user } = useAuth();
   const [timeFilter, setTimeFilter] = useState<TimeFilter>('all');
   const [leagueFilter, setLeagueFilter] = useState<number | null>(null);
-  const [breakdownTab, setBreakdownTab] = useState<BreakdownTab>('partners');
 
   const params = {
     league_id: leagueFilter,
@@ -72,10 +69,9 @@ export function useMyStatsScreen(): UseMyStatsScreenResult {
     isRefreshing: false,
     timeFilter,
     leagueFilter,
-    breakdownTab,
+    filters: params,
     setTimeFilter,
     setLeagueFilter,
-    setBreakdownTab,
     onRefresh,
     onRetry,
   };

@@ -15,6 +15,7 @@ import { playerKeys } from '@/features/player';
 import { sessionKeys } from '@/features/sessions';
 import { matchKeys } from '@/features/matches';
 import { leagueKeys } from '@/components/screens/Leagues/leagueKeys';
+import { statsKeys } from '@/features/stats';
 
 describe('game mutation cache reconciliation', () => {
   beforeEach(() => {
@@ -80,7 +81,34 @@ describe('game mutation cache reconciliation', () => {
           key: JSON.stringify(leagueKeys.league(7, 3)),
           refetchType: 'active',
         },
+        {
+          key: JSON.stringify(statsKeys.myScope(7, 'lifetime')),
+          refetchType: 'active',
+        },
       ]));
     });
+  });
+
+  it('invalidates raw matchup and windowed stats data without crossing accounts', async () => {
+    const queryClient = new QueryClient();
+    const filters = { days: 30 };
+    const opponent = { opponent_id: 8, second_opponent_id: null };
+    const matchup = statsKeys.partner(7, 4, filters);
+    const games = statsKeys.partnerGames(7, 4, opponent, filters);
+    const anotherAccount = statsKeys.partnerGames(9, 4, opponent, filters);
+    const windowedStats = statsKeys.my(7, filters);
+    const aggregateStats = statsKeys.my(7);
+    for (const key of [matchup, games, anotherAccount, windowedStats, aggregateStats]) {
+      queryClient.setQueryData(key, 'cached');
+    }
+
+    await reconcileGameMutation(queryClient, { userId: 7 });
+
+    expect(queryClient.getQueryState(matchup)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(games)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(anotherAccount)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(windowedStats)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(aggregateStats)?.isInvalidated).toBe(false);
+    queryClient.clear();
   });
 });

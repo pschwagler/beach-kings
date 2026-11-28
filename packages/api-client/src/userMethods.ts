@@ -3,6 +3,8 @@ import { getRead, type ReadRequestOptions } from './readRequest';
 import type {
   Player,
   MyStatsPayload,
+  MyStatsPartnerMatchups,
+  MyStatsMatchupHistory,
   MyGamesQueryParams,
   MyGamesResponse,
   UserMeResponse,
@@ -50,6 +52,30 @@ export function createUserMethods(api: AxiosInstance) {
       days?: number | null;
     }, options?: ReadRequestOptions): Promise<MyStatsPayload> {
       const response = await getRead<MyStatsPayload>(api, '/api/users/me/stats', { params }, options);
+      return response.data;
+    },
+
+    async getMyStatsPartnerMatchups(partnerId: number, params?: {
+      league_id?: number | null;
+      days?: number | null;
+    }, options?: ReadRequestOptions): Promise<MyStatsPartnerMatchups | null> {
+      const response = await getRead<MyStatsPartnerMatchups | null>(
+        api, `/api/users/me/stats/partners/${partnerId}`, { params }, options,
+      );
+      return response.data;
+    },
+
+    async getMyStatsPartnerGames(partnerId: number, params: {
+      opponent_id: number;
+      second_opponent_id?: number | null;
+      league_id?: number | null;
+      days?: number | null;
+      before_date?: string | null;
+      before_id?: number;
+    }, options?: ReadRequestOptions): Promise<MyStatsMatchupHistory | null> {
+      const response = await getRead<MyStatsMatchupHistory | null>(
+        api, `/api/users/me/stats/partners/${partnerId}/games`, { params }, options,
+      );
       return response.data;
     },
 

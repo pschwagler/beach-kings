@@ -23,7 +23,7 @@ interface GameRowProps {
   readonly onPress?: (game: GameHistoryEntry) => void;
 }
 
-function ResultBadge({ result }: { result: 'W' | 'L' | 'D' }): React.ReactNode {
+export function ResultBadge({ result }: { result: 'W' | 'L' | 'D' }): React.ReactNode {
   const isWin = result === 'W';
   const isDraw = result === 'D';
   const bgClass = isWin

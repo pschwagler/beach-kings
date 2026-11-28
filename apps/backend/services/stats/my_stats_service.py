@@ -25,6 +25,7 @@ Three computation paths:
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import date, timedelta
 from typing import Dict, List, Literal, Optional, Tuple
 
@@ -47,6 +48,8 @@ from backend.database.models import (
 )
 from backend.services.players.player_data import generate_player_initials
 from backend.services.leagues.season_awards_service import get_player_awards
+from backend.services.stats.my_stats_dates import session_day_key
+from backend.services.stats.stats_calc_data import stat_eligible_match_conditions
 from backend.utils.constants import INITIAL_ELO
 
 logger = logging.getLogger(__name__)
@@ -107,8 +110,9 @@ async def get_my_stats(
     if days is None:
         overall = await _overall_from_aggregates(session, player_id, league_id)
         peak_rating = await _peak_rating_from_aggregates(session, player_id, league_id)
-        partners = await _partners_from_aggregates(session, player_id, league_id)
-        opponents = await _opponents_from_aggregates(session, player_id, league_id)
+        partner_ties, opponent_ties = await _ranked_relation_ties(session, player_id, league_id)
+        partners = await _partners_from_aggregates(session, player_id, league_id, partner_ties)
+        opponents = await _opponents_from_aggregates(session, player_id, league_id, opponent_ties)
     else:
         match_ids, overall = await _overall_from_matches(
             session, player_id, league_id, date_cutoff
@@ -172,11 +176,7 @@ async def get_my_stats(
 
 
 def _days_to_cutoff(days: Optional[int]) -> Optional[str]:
-    """Translate a positive ``days`` window into an inclusive YYYY-MM-DD cutoff.
-
-    Session.date is stored as a YYYY-MM-DD string, so a lexicographic ``>=``
-    compare against this cutoff is correct.
-    """
+    """Translate a positive ``days`` window into an inclusive YYYY-MM-DD cutoff."""
     if days is None:
         return None
     return (date.today() - timedelta(days=days)).isoformat()
@@ -264,8 +264,39 @@ async def _peak_rating_from_aggregates(
     return round(peak) if peak is not None else None
 
 
-async def _partners_from_aggregates(
+async def _ranked_relation_ties(
     session: AsyncSession, player_id: int, league_id: Optional[int]
+) -> tuple[Counter[int], Counter[int]]:
+    """Count legacy draws separately from the pre-aggregated wins and games."""
+    query = (
+        select(
+            Match.team1_player1_id,
+            Match.team1_player2_id,
+            Match.team2_player1_id,
+            Match.team2_player2_id,
+        )
+        .outerjoin(Session, Match.session_id == Session.id)
+        .where(
+            _player_team_clause(player_id),
+            Match.team1_score == Match.team2_score,
+            *stat_eligible_match_conditions(),
+        )
+    )
+    if league_id is not None:
+        query = query.where(Session.league_id == league_id)
+    partners: Counter[int] = Counter()
+    opponents: Counter[int] = Counter()
+    for row in (await session.execute(query)).all():
+        team1 = (row.team1_player1_id, row.team1_player2_id)
+        team2 = (row.team2_player1_id, row.team2_player2_id)
+        own, other = (team1, team2) if player_id in team1 else (team2, team1)
+        partners.update(pid for pid in own if pid != player_id)
+        opponents.update(other)
+    return partners, opponents
+
+
+async def _partners_from_aggregates(
+    session: AsyncSession, player_id: int, league_id: Optional[int], ties: Counter[int]
 ) -> List[Dict]:
     """Partners breakdown from PartnershipStats / PartnershipStatsLeague."""
     PartnerPlayer = aliased(Player)
@@ -278,7 +309,7 @@ async def _partners_from_aggregates(
                 PartnerPlayer.profile_picture_url.label("partner_avatar_url"),
             )
             .join(PartnerPlayer, PartnershipStats.partner_id == PartnerPlayer.id)
-            .where(PartnershipStats.player_id == player_id)
+            .where(PartnershipStats.player_id == player_id, PartnerPlayer.deleted_at.is_(None))
             .order_by(PartnershipStats.points.desc(), PartnershipStats.win_rate.desc())
         )
     else:
@@ -293,6 +324,7 @@ async def _partners_from_aggregates(
             .where(
                 PartnershipStatsLeague.player_id == player_id,
                 PartnershipStatsLeague.league_id == league_id,
+                PartnerPlayer.deleted_at.is_(None),
             )
             .order_by(
                 PartnershipStatsLeague.points.desc(),
@@ -307,6 +339,7 @@ async def _partners_from_aggregates(
             avatar_url=row.partner_avatar_url,
             games=row[0].games,
             wins=row[0].wins,
+            ties=ties[row.partner_player_id],
             # Stored win_rate is canonically 0-1; the payload contract is 0-100
             # (the days-windowed path computes wins/games*100 directly).
             win_rate=row[0].win_rate * 100,
@@ -316,7 +349,7 @@ async def _partners_from_aggregates(
 
 
 async def _opponents_from_aggregates(
-    session: AsyncSession, player_id: int, league_id: Optional[int]
+    session: AsyncSession, player_id: int, league_id: Optional[int], ties: Counter[int]
 ) -> List[Dict]:
     """Opponents breakdown from OpponentStats / OpponentStatsLeague."""
     OpponentPlayer = aliased(Player)
@@ -329,7 +362,7 @@ async def _opponents_from_aggregates(
                 OpponentPlayer.profile_picture_url.label("opponent_avatar_url"),
             )
             .join(OpponentPlayer, OpponentStats.opponent_id == OpponentPlayer.id)
-            .where(OpponentStats.player_id == player_id)
+            .where(OpponentStats.player_id == player_id, OpponentPlayer.deleted_at.is_(None))
             .order_by(OpponentStats.points.desc(), OpponentStats.win_rate.desc())
         )
     else:
@@ -344,6 +377,7 @@ async def _opponents_from_aggregates(
             .where(
                 OpponentStatsLeague.player_id == player_id,
                 OpponentStatsLeague.league_id == league_id,
+                OpponentPlayer.deleted_at.is_(None),
             )
             .order_by(
                 OpponentStatsLeague.points.desc(),
@@ -358,6 +392,7 @@ async def _opponents_from_aggregates(
             avatar_url=row.opponent_avatar_url,
             games=row[0].games,
             wins=row[0].wins,
+            ties=ties[row.opponent_player_id],
             # Stored win_rate is canonically 0-1; the payload contract is 0-100
             # (the days-windowed path computes wins/games*100 directly).
             win_rate=row[0].win_rate * 100,
@@ -429,7 +464,7 @@ async def _overall_from_matches(
         )
     )
     if date_cutoff is not None:
-        query = query.where(Session.date >= date_cutoff)
+        query = query.where(session_day_key() >= date_cutoff)
     if league_id is not None:
         # Use Session.league_id directly so gap-game sessions (league_id set,
         # season_id NULL) are included.  The former season-subquery excluded
@@ -516,7 +551,7 @@ async def _relations_from_matches(
         )
     ).all()
 
-    # other_id -> [games, wins]
+    # other_id -> [games, wins, ties]
     counter: Dict[int, List[int]] = {}
     for row in rows:
         team1 = (row.team1_player1_id, row.team1_player2_id)
@@ -524,10 +559,7 @@ async def _relations_from_matches(
         on_team1 = player_id in team1
         my_team = team1 if on_team1 else team2
         their_team = team2 if on_team1 else team1
-        if row.winner == -1:
-            won = False
-        else:
-            won = (on_team1 and row.winner == 1) or (not on_team1 and row.winner == 2)
+        won = (on_team1 and row.winner == 1) or (not on_team1 and row.winner == 2)
 
         if role == "partner":
             others = [pid for pid in my_team if pid != player_id]
@@ -535,10 +567,12 @@ async def _relations_from_matches(
             others = list(their_team)
 
         for other_id in others:
-            entry = counter.setdefault(other_id, [0, 0])
+            entry = counter.setdefault(other_id, [0, 0, 0])
             entry[0] += 1
             if won:
                 entry[1] += 1
+            elif row.winner == -1:
+                entry[2] += 1
 
     if not counter:
         return []
@@ -547,7 +581,7 @@ async def _relations_from_matches(
     name_rows = (
         await session.execute(
             select(Player.id, Player.full_name, Player.profile_picture_url).where(
-                Player.id.in_(other_ids)
+                Player.id.in_(other_ids), Player.deleted_at.is_(None)
             )
         )
     ).all()
@@ -556,15 +590,19 @@ async def _relations_from_matches(
     }
 
     out: List[Dict] = []
-    for other_id, (games, wins) in counter.items():
+    for other_id, (games, wins, ties) in counter.items():
+        if other_id not in players:
+            continue
+        player = players[other_id]
         win_rate = round((wins / games) * 100, 1) if games else 0.0
         out.append(
             _build_relation_row(
                 player_id=other_id,
-                full_name=players.get(other_id, {}).get("name"),
-                avatar_url=players.get(other_id, {}).get("avatar_url"),
+                full_name=player["name"],
+                avatar_url=player["avatar_url"],
                 games=games,
                 wins=wins,
+                ties=ties,
                 win_rate=win_rate,
             )
         )
@@ -636,7 +674,7 @@ async def _compute_current_streak(
         # season_id NULL) contribute to the league streak.
         query = query.where(Session.league_id == league_id)
     if date_cutoff is not None:
-        query = query.where(Session.date >= date_cutoff)
+        query = query.where(session_day_key() >= date_cutoff)
 
     result = await session.execute(query)
     rows = result.all()
@@ -678,6 +716,7 @@ def _build_relation_row(
     games: int,
     wins: int,
     win_rate: float,
+    ties: int = 0,
 ) -> Dict:
     """Build a partner/opponent row dict matching ``MyStatsRelationStat``.
 
@@ -688,6 +727,7 @@ def _build_relation_row(
         games: Total games played together/against.
         wins: Number of wins.
         win_rate: Win rate percentage.
+        ties: Drawn games. The aggregate snapshot may still be refreshing.
 
     Returns:
         Dict with keys matching ``MyStatsRelationStat``.
@@ -701,6 +741,8 @@ def _build_relation_row(
     else:
         display_name = name
 
+    losses_and_ties = max(games - wins, 0)
+    ties = min(ties, losses_and_ties)
     return {
         "player_id": player_id,
         "display_name": display_name,
@@ -709,6 +751,7 @@ def _build_relation_row(
         "avatar_url": avatar_url,
         "games_played": games,
         "wins": wins,
-        "losses": games - wins,
+        "losses": losses_and_ties - ties,
+        "ties": ties,
         "win_rate": round(float(win_rate), 1),
     }
