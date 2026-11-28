@@ -108,6 +108,17 @@ async def delete_league_stats_async(session: AsyncSession, league_id: int) -> No
     )
 
 
+def stat_eligible_match_conditions():
+    """Conditions shared by lifetime stats and on-demand breakdowns."""
+    return (
+        Match.ranked_intent.is_(True),
+        or_(
+            Session.status.in_([SessionStatus.SUBMITTED, SessionStatus.EDITED]),
+            Session.id.is_(None),
+        ),
+    )
+
+
 async def load_stat_eligible_matches_async(
     session: AsyncSession, season_id: Optional[int] = None, league_id: Optional[int] = None
 ) -> List[Match]:
@@ -125,13 +136,7 @@ async def load_stat_eligible_matches_async(
     Returns:
         List of Match objects
     """
-    conditions = [
-        Match.ranked_intent.is_(True),
-        or_(
-            Session.status.in_([SessionStatus.SUBMITTED, SessionStatus.EDITED]),
-            Session.id.is_(None),
-        ),
-    ]
+    conditions = list(stat_eligible_match_conditions())
 
     query = (
         select(Match)

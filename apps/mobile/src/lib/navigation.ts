@@ -18,6 +18,15 @@
 export type SocialTab = 'messages' | 'friends' | 'findplayers';
 export type LeagueTab = 'games' | 'standings' | 'chat' | 'signups' | 'info';
 
+type StatsScope = { days?: number | null; league_id?: number | null };
+
+function statsScopeParams(filters: StatsScope): URLSearchParams {
+  const params = new URLSearchParams();
+  if (filters.days != null) params.set('days', String(filters.days));
+  if (filters.league_id != null) params.set('leagueId', String(filters.league_id));
+  return params;
+}
+
 export const routes = {
   // ---- Auth group ----
   welcome: () => '/(auth)/welcome' as const,
@@ -107,6 +116,20 @@ export const routes = {
   // ---- Stack: personal ----
   myGames: () => '/(stack)/my-games' as const,
   myStats: () => '/(stack)/my-stats' as const,
+  myStatsPartner: (partnerId: number, filters: StatsScope) => {
+    const query = statsScopeParams(filters).toString();
+    return query
+      ? (`/(stack)/my-stats/partner/${partnerId}?${query}` as const)
+      : (`/(stack)/my-stats/partner/${partnerId}` as const);
+  },
+  myStatsPartnerGames: (
+    partnerId: number, opponentId: number, secondOpponentId: number | undefined, filters: StatsScope,
+  ) => {
+    const params = statsScopeParams(filters);
+    params.set('opponentId', String(opponentId));
+    if (secondOpponentId != null) params.set('secondOpponentId', String(secondOpponentId));
+    return `/(stack)/my-stats/partner/${partnerId}/games?${params}` as const;
+  },
   homeCourts: () => '/(stack)/profile/home-courts' as const,
   // Returns plain `string` rather than the `as const` literal used by other
   // routes here. expo-router typed routes can't express dynamic query strings,
@@ -268,6 +291,11 @@ export const routeUp: Record<string, UpTarget> = {
   // Games (personal)
   '(stack)/my-games': routes.profile(),
   '(stack)/my-stats': routes.profile(),
+  '(stack)/my-stats/partner/[id]': routes.myStats(),
+  '(stack)/my-stats/partner/[id]/games': (p) => routes.myStatsPartner(Number(firstParam(p.id)), {
+    days: Number(firstParam(p.days)) || null,
+    league_id: Number(firstParam(p.leagueId)) || null,
+  }),
   '(stack)/edit-profile': routes.profile(),
   '(stack)/profile/home-courts': routes.profile(),
 

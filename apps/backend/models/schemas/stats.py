@@ -1,6 +1,6 @@
 """Stats models."""
 
-from typing import Optional, List
+from typing import Optional, List, Literal
 from pydantic import BaseModel, ConfigDict
 
 
@@ -44,6 +44,7 @@ class MyStatsRelationStat(BaseModel):
     games_played: int
     wins: int
     losses: int
+    ties: int = 0
     win_rate: float
 
 
@@ -61,6 +62,54 @@ class MyStatsPayload(BaseModel):
     partners: List[MyStatsRelationStat]
     opponents: List[MyStatsRelationStat]
     elo_timeline: List[EloTimelinePoint]
+
+
+class MyStatsMatchupPlayer(BaseModel):
+    """The identity visible in the viewer's own historical matchups."""
+
+    player_id: int | None
+    name: str
+
+
+class MyStatsMatchupRecord(BaseModel):
+    games_played: int
+    wins: int
+    losses: int
+    ties: int
+    win_rate: float
+    avg_point_diff: float
+
+
+class MyStatsMatchupRow(MyStatsMatchupRecord):
+    players: list[MyStatsMatchupPlayer]
+
+
+class MyStatsPartnerMatchups(BaseModel):
+    partner: MyStatsMatchupPlayer
+    record: MyStatsMatchupRecord
+    teams: list[MyStatsMatchupRow]
+    opponents: list[MyStatsMatchupRow]
+
+
+class MyStatsMatchupGame(BaseModel):
+    id: int
+    session_date: str | None
+    my_score: int
+    opponent_score: int
+    result: Literal["W", "L", "D"]
+    opponents: list[MyStatsMatchupPlayer]
+
+
+class MyStatsMatchupCursor(BaseModel):
+    session_date: str | None
+    id: int
+
+
+class MyStatsMatchupHistory(BaseModel):
+    partner: MyStatsMatchupPlayer
+    opponents: list[MyStatsMatchupPlayer]
+    games: list[MyStatsMatchupGame]
+    next_cursor: MyStatsMatchupCursor | None
 
 
 class SeasonAwardResponse(BaseModel):

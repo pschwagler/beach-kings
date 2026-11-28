@@ -8,6 +8,9 @@ import { Alert, Share } from 'react-native';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { renderWithTheme as render } from '../../test-utils/renderWithTheme';
 import { PUBLIC_WEB_ORIGIN } from '@/lib/publicUrls';
+import { matchKeys } from '@/features/matches';
+import { sessionKeys } from '@/features/sessions';
+import { statsKeys } from '@/features/stats';
 
 const mockReplace = jest.fn();
 const mockDeleteSession = jest.fn();
@@ -295,7 +298,14 @@ describe('SessionBottomSheet — Delete Session', () => {
     });
 
     await waitFor(() => expect(mockDeleteSession).toHaveBeenCalledWith(42));
-    expect(mockInvalidateQueries).toHaveBeenCalledTimes(2);
+    expect(mockInvalidateQueries.mock.calls.map(([filters]) => filters.queryKey)).toEqual(
+      expect.arrayContaining([
+        sessionKeys.all(7),
+        matchKeys.all(7),
+        statsKeys.partnersRoot(7),
+        statsKeys.myRoot(7),
+      ]),
+    );
     expect(onClose).toHaveBeenCalled();
     expect(mockReplace).toHaveBeenCalledWith('/(tabs)/add-games');
   });

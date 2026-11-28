@@ -47,6 +47,8 @@ jest.mock('nativewind', () => ({
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockLocalSearchParams = jest.fn();
+const useWindowDimensionsSpy = jest.spyOn(require('react-native'), 'useWindowDimensions');
 
 jest.mock('expo-router', () => {
   const React = require('react');
@@ -55,7 +57,7 @@ jest.mock('expo-router', () => {
     useFocusEffect: jest.fn(),
     useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
     Redirect: ({ href }: { href: string }) => <View testID={`redirect-${href}`} />,
-    useLocalSearchParams: () => ({}),
+    useLocalSearchParams: () => mockLocalSearchParams(),
     useSegments: () => [],
     Slot: ({ children }: { children?: React.ReactNode }) => <View testID="slot">{children}</View>,
   };
@@ -124,6 +126,8 @@ jest.mock('@/utils/haptics', () => ({
 }));
 
 const mockGetMyStats = jest.fn();
+const mockGetMyStatsPartnerMatchups = jest.fn();
+const mockGetMyStatsPartnerGames = jest.fn();
 
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 7 }, isAuthenticated: true }),
@@ -132,6 +136,8 @@ jest.mock('@/contexts/AuthContext', () => ({
 jest.mock('@/lib/api', () => ({
   api: {
     getMyStats: (...args: unknown[]) => mockGetMyStats(...args),
+    getMyStatsPartnerMatchups: (...args: unknown[]) => mockGetMyStatsPartnerMatchups(...args),
+    getMyStatsPartnerGames: (...args: unknown[]) => mockGetMyStatsPartnerGames(...args),
   },
 }));
 
@@ -151,6 +157,8 @@ jest.mock('@/components/ui/icons', () => {
 // ---------------------------------------------------------------------------
 
 import MyStatsScreen from '../../../../app/(stack)/my-stats';
+import PartnerMatchupsRoute from '../../../../app/(stack)/my-stats/partner/[id]';
+import PartnerMatchupGamesRoute from '../../../../app/(stack)/my-stats/partner/[id]/games';
 
 // ---------------------------------------------------------------------------
 // Mock data
@@ -214,6 +222,8 @@ const MOCK_STATS = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockLocalSearchParams.mockReturnValue({});
+  useWindowDimensionsSpy.mockReturnValue({ width: 390, height: 844, scale: 3, fontScale: 1 });
   mockGetMyStats.mockResolvedValue(MOCK_STATS);
 });
 
@@ -573,5 +583,178 @@ describe('MyStatsScreen — breakdown table', () => {
     expect(screen.getByText('34')).toBeTruthy();
     expect(screen.getByText('28-6')).toBeTruthy();
     expect(screen.getByText('82%')).toBeTruthy();
+  });
+
+  it('sorts both directions and retains independent partner and opponent filters', async () => {
+    mockGetMyStats.mockResolvedValue({
+      ...MOCK_STATS,
+      partners: [
+        ...MOCK_STATS.partners,
+        {
+          player_id: 11,
+          display_name: 'Á. Diaz',
+          full_name: 'Álex Diaz',
+          initials: 'AD',
+          games_played: 2,
+          wins: 2,
+          losses: 0,
+          win_rate: 100,
+        },
+      ],
+      opponents: [
+        ...MOCK_STATS.opponents,
+        {
+          player_id: 21,
+          display_name: 'E. Tide',
+          full_name: 'Elliot Tide',
+          initials: 'ET',
+          games_played: 4,
+          wins: 4,
+          losses: 0,
+          win_rate: 100,
+        },
+      ],
+    });
+    render(<MyStatsScreen />);
+    await screen.findByText('Caroline Gulla');
+    const playerRows = () => screen.getAllByTestId(/^breakdown-row-/).map((row) => row.props.testID);
+    expect(playerRows()).toEqual(['breakdown-row-10', 'breakdown-row-11']);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Sort by Win percentage' }));
+    expect(playerRows()).toEqual(['breakdown-row-11', 'breakdown-row-10']);
+    fireEvent.press(screen.getByRole('button', { name: 'Sort by Win percentage' }));
+    expect(playerRows()).toEqual(['breakdown-row-10', 'breakdown-row-11']);
+
+    fireEvent.changeText(screen.getByPlaceholderText('Search partners'), 'alex');
+    expect(playerRows()).toEqual(['breakdown-row-11']);
+    fireEvent.press(screen.getByTestId('breakdown-minimum-5'));
+    expect(screen.getByText('No players match these filters.')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('toggle-opponents'));
+    expect(playerRows()).toEqual(['breakdown-row-20', 'breakdown-row-21']);
+    fireEvent.press(screen.getByRole('button', { name: 'Sort by Name' }));
+    expect(playerRows()).toEqual(['breakdown-row-21', 'breakdown-row-20']);
+    fireEvent.changeText(screen.getByPlaceholderText('Search opponents'), 'absent');
+    expect(screen.getByText('No players match these filters.')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('toggle-partners'));
+    expect(screen.getByPlaceholderText('Search partners')).toHaveProp('value', 'alex');
+    fireEvent.press(screen.getByTestId('breakdown-minimum-0'));
+    expect(playerRows()).toEqual(['breakdown-row-11']);
+
+    fireEvent.press(screen.getByTestId('time-chip-30d'));
+    const search = await screen.findByPlaceholderText('Search partners');
+    expect(search).toHaveProp('value', 'alex');
+    expect(playerRows()).toEqual(['breakdown-row-11']);
+  });
+
+  it('opens a partner’s matchups with the selected time range', async () => {
+    render(<MyStatsScreen />);
+    fireEvent.press(await screen.findByTestId('time-chip-90d'));
+    fireEvent.press(await screen.findByTestId('breakdown-row-10'));
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/my-stats/partner/10?days=90');
+  });
+
+  it('shows ties separately in the relationship breakdown when present', async () => {
+    mockGetMyStats.mockResolvedValue({
+      ...MOCK_STATS,
+      partners: [{ ...MOCK_STATS.partners[0], wins: 2, losses: 1, ties: 1, games_played: 4, win_rate: 50 }],
+    });
+    render(<MyStatsScreen />);
+    expect(await screen.findByText('2-1-1')).toBeTruthy();
+    expect(screen.getByText('W-L-T')).toBeTruthy();
+    expect(screen.getByTestId('breakdown-row-10')).toHaveProp(
+      'accessibilityLabel',
+      'Caroline Gulla, 4 games, 2 wins, 1 loss, 1 tie, 50% win rate',
+    );
+  });
+});
+
+describe('Partner matchups', () => {
+  it('shows an empty state when there are no shared games', async () => {
+    mockLocalSearchParams.mockReturnValue({ id: '10' });
+    mockGetMyStatsPartnerMatchups.mockResolvedValue(null);
+    render(<PartnerMatchupsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+  });
+
+  it('shows a retry action when the matchup endpoint is unavailable', async () => {
+    mockLocalSearchParams.mockReturnValue({ id: '10' });
+    mockGetMyStatsPartnerMatchups.mockRejectedValue(new Error('Not found'));
+    render(<PartnerMatchupsRoute />);
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+    expect(screen.queryByText('No shared games')).toBeNull();
+  });
+
+  it('loads the requested period and switches between team and individual records', async () => {
+    const record = { games_played: 3, wins: 1, losses: 1, ties: 1, win_rate: 33.3, avg_point_diff: 1.5 };
+    const first = { player_id: 20, name: 'Taylor North' };
+    const second = { player_id: 21, name: 'Robin West' };
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '90', leagueId: '2' });
+    mockGetMyStatsPartnerMatchups.mockResolvedValue({
+      partner: { player_id: 10, name: 'Casey Lane' },
+      record,
+      teams: [{ ...record, players: [first, second] }],
+      opponents: [{ ...record, players: [first] }, { ...record, players: [second] }],
+    });
+    render(<PartnerMatchupsRoute />);
+
+    await screen.findByText('You & Casey Lane');
+    expect(mockGetMyStatsPartnerMatchups).toHaveBeenCalledWith(10, { days: 90, league_id: 2 }, expect.anything());
+    expect(screen.getByText('Past 90 days')).toBeTruthy();
+    expect(screen.getByText('Taylor North / Robin West')).toBeTruthy();
+    expect(screen.getAllByText('1W · 1L · 1T')).toHaveLength(2);
+    expect(screen.getAllByText('+1.5 pts/game')).toHaveLength(2);
+    fireEvent.press(screen.getByText('Taylor North / Robin West'));
+    expect(mockPush).toHaveBeenLastCalledWith(
+      '/(stack)/my-stats/partner/10/games?days=90&leagueId=2&opponentId=20&secondOpponentId=21',
+    );
+    fireEvent.press(screen.getByRole('tab', { name: 'Individuals' }));
+    expect(screen.getByText('Taylor North')).toBeTruthy();
+    expect(screen.getByText('Robin West')).toBeTruthy();
+    expect(screen.queryByText('Taylor North / Robin West')).toBeNull();
+    fireEvent.press(screen.getByText('Taylor North'));
+    expect(mockPush).toHaveBeenLastCalledWith(
+      '/(stack)/my-stats/partner/10/games?days=90&leagueId=2&opponentId=20',
+    );
+  });
+
+  it('shows dated scores and loads the next page of the same matchup', async () => {
+    const partner = { player_id: 10, name: 'Casey Lane' };
+    const opponent = { player_id: 20, name: 'Taylor North' };
+    const team = [opponent, { player_id: 21, name: 'Robin West' }];
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '30', opponentId: '20' });
+    mockGetMyStatsPartnerGames.mockResolvedValueOnce({
+      partner,
+      opponents: [opponent],
+      games: [{ id: 32, session_date: '2026-11-25', my_score: 21, opponent_score: 19, result: 'W', opponents: team }],
+      next_cursor: { session_date: '2026-11-25', id: 32 },
+    }).mockResolvedValueOnce({
+      partner,
+      opponents: [opponent],
+      games: [
+        { id: 32, session_date: '2026-11-23', my_score: 21, opponent_score: 19, result: 'W', opponents: team },
+        { id: 31, session_date: '2026-11-20', my_score: 19, opponent_score: 21, result: 'L', opponents: team },
+      ],
+      next_cursor: null,
+    });
+
+    render(<PartnerMatchupGamesRoute />);
+    expect(await screen.findByText('21-19')).toBeTruthy();
+    expect(screen.getByText('Nov 25, 2026')).toBeTruthy();
+    expect(screen.getByText('vs Taylor North / Robin West')).toBeTruthy();
+    expect(screen.getByText('WIN')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+
+    expect(await screen.findByText('19-21')).toBeTruthy();
+    expect(screen.getByText('LOSS')).toBeTruthy();
+    expect(screen.getAllByText('21-19')).toHaveLength(1);
+    expect(mockGetMyStatsPartnerGames).toHaveBeenLastCalledWith(10, {
+      opponent_id: 20,
+      second_opponent_id: null,
+      league_id: null,
+      days: 30,
+      before_date: '2026-11-25',
+      before_id: 32,
+    }, expect.anything());
+    expect(screen.queryByRole('button', { name: 'Load more games' })).toBeNull();
   });
 });

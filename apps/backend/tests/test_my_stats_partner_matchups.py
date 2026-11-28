@@ -1,0 +1,203 @@
+"""Partner matchups use the viewer's own games and the My Stats filter scope."""
+
+from datetime import date, datetime, timedelta, timezone
+
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+
+from backend.api.auth_dependencies import require_verified_player
+from backend.api.routes.users import router
+from backend.database.db import get_db_session
+from backend.database.models import League, Match, Player, Session, SessionStatus
+from backend.services.stats import my_stats_service
+from backend.services.stats.my_stats_matchups_service import get_partner_matchups
+from backend.services.stats.stats_calc_data import calculate_global_stats_async
+
+
+async def test_partner_matchups_include_both_sides_and_respect_stats_filters(
+    db_session, monkeypatch
+):
+    class FixedDate(date):
+        @classmethod
+        def today(cls):
+            return cls(2026, 2, 20)
+
+    monkeypatch.setattr(my_stats_service, "date", FixedDate)
+    viewer, partner, first, second, deleted = [
+        Player(full_name=name)
+        for name in ("Avery East", "Casey Lane", "Taylor North", "Robin West", "Old Name")
+    ]
+    deleted.deleted_at = datetime.now(timezone.utc)
+    league = League(name="Beach Test League")
+    db_session.add_all((viewer, partner, first, second, deleted, league))
+    await db_session.flush()
+
+    today = FixedDate.today()
+    recent = Session(
+        name="Recent league games",
+        date=f" {today.month}/{today.day}/{today.year} ",
+        league_id=league.id,
+        status=SessionStatus.SUBMITTED,
+    )
+    old = Session(
+        name="Earlier games",
+        date=f"{(today - timedelta(days=120)).isoformat()}T17:00:00Z",
+        status=SessionStatus.EDITED,
+    )
+    active = Session(name="Ongoing games", date=today.isoformat(), status=SessionStatus.ACTIVE)
+    undated = Session(name="Undated legacy games", date="2/30/2026", status=SessionStatus.EDITED)
+    db_session.add_all((recent, old, active, undated))
+    await db_session.flush()
+
+    def game(session, team1, team2, scores, *, ranked=True):
+        left, right = scores
+        return Match(
+            session_id=session.id if session is not None else None,
+            team1_player1_id=team1[0].id,
+            team1_player2_id=team1[1].id,
+            team2_player1_id=team2[0].id,
+            team2_player2_id=team2[1].id,
+            team1_score=left,
+            team2_score=right,
+            winner=1 if left > right else 2 if left < right else -1,
+            is_ranked=ranked,
+            ranked_intent=ranked,
+        )
+
+    db_session.add_all(
+        (
+            game(recent, (viewer, partner), (first, second), (21, 13)),
+            game(recent, (second, first), (partner, viewer), (21, 17)),
+            game(recent, (viewer, partner), (first, deleted), (15, 15)),
+            game(recent, (partner, viewer), (first, second), (21, 19), ranked=False),
+            game(recent, (first, viewer), (partner, second), (21, 18)),
+            game(old, (viewer, partner), (first, second), (21, 15)),
+            game(active, (viewer, partner), (first, second), (21, 16)),
+            game(None, (viewer, partner), (first, second), (21, 18)),
+            game(undated, (viewer, partner), (first, second), (18, 21)),
+        )
+    )
+    await db_session.flush()
+
+    lifetime = await get_partner_matchups(db_session, viewer.id, partner.id)
+    assert lifetime is not None
+    assert (lifetime.record.games_played, lifetime.record.wins, lifetime.record.losses) == (
+        6,
+        3,
+        2,
+    )
+    assert lifetime.record.avg_point_diff == 1.7
+
+    recent_only = await get_partner_matchups(
+        db_session, viewer.id, partner.id, days=30, league_id=league.id
+    )
+    assert recent_only is not None
+    assert recent_only.record.model_dump() == {
+        "games_played": 4,
+        "wins": 2,
+        "losses": 1,
+        "ties": 1,
+        "win_rate": 50.0,
+        "avg_point_diff": 1.5,
+    }
+    assert [row.games_played for row in recent_only.teams] == [3, 1]
+    assert [row.avg_point_diff for row in recent_only.teams] == [2.0, 0.0]
+    assert [player.player_id for player in recent_only.teams[0].players] == [second.id, first.id]
+    assert {
+        (row.players[0].name, row.players[0].player_id): row.games_played
+        for row in recent_only.opponents
+    } == {
+        ("Taylor North", first.id): 4,
+        ("Robin West", second.id): 3,
+        ("Deleted Player", None): 1,
+    }
+    assert await get_partner_matchups(db_session, viewer.id, deleted.id) is None
+    await calculate_global_stats_async(db_session)
+
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_db_session] = lambda: db_session
+    viewer_id = viewer.id
+    app.dependency_overrides[require_verified_player] = lambda: {"player_id": viewer_id}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.get(
+            f"/api/users/me/stats/partners/{partner.id}?days=30&league_id={league.id}"
+        )
+        assert response.status_code == 200
+        assert response.json() == recent_only.model_dump()
+        for filters, expected in (
+            ({"days": 30, "league_id": league.id}, (4, 2, 1, 1)),
+            ({}, (6, 3, 2, 1)),
+        ):
+            response = await client.get("/api/users/me/stats", params=filters)
+            assert response.status_code == 200
+            player_stats = next(
+                row for row in response.json()["partners"] if row["player_id"] == partner.id
+            )
+            assert (
+                tuple(player_stats[field] for field in ("games_played", "wins", "losses", "ties"))
+                == expected
+            )
+
+        games_url = f"/api/users/me/stats/partners/{partner.id}/games"
+        team_filter = {
+            "opponent_id": second.id,
+            "second_opponent_id": first.id,
+            "league_id": league.id,
+            "days": 30,
+            "limit": 2,
+        }
+        response = await client.get(games_url, params=team_filter)
+        assert response.status_code == 200
+        page = response.json()
+        assert page["opponents"] == [
+            {"player_id": second.id, "name": "Robin West"},
+            {"player_id": first.id, "name": "Taylor North"},
+        ]
+        assert [
+            (game["my_score"], game["opponent_score"], game["result"]) for game in page["games"]
+        ] == [(21, 19, "W"), (17, 21, "L")]
+        cursor = page["next_cursor"]
+        assert cursor["session_date"] == today.isoformat()
+        response = await client.get(
+            games_url,
+            params={
+                **team_filter,
+                "before_date": cursor["session_date"],
+                "before_id": cursor["id"],
+            },
+        )
+        next_page = response.json()
+        assert [game["my_score"] - game["opponent_score"] for game in next_page["games"]] == [8]
+        assert next_page["next_cursor"] is None
+
+        response = await client.get(games_url, params={"opponent_id": first.id})
+        assert response.status_code == 200
+        history = response.json()
+        assert [game["session_date"] for game in history["games"]] == [
+            today.isoformat(),
+            today.isoformat(),
+            today.isoformat(),
+            (today - timedelta(days=120)).isoformat(),
+            None,
+            None,
+        ]
+        assert history["games"][0]["result"] == "D"
+        response = await client.get(games_url, params={"opponent_id": 0})
+        assert response.status_code == 200
+        assert response.json()["opponents"] == [{"player_id": None, "name": "Deleted Player"}]
+        response = await client.get(games_url, params={"opponent_id": deleted.id})
+        assert response.status_code == 200
+        assert response.json() is None
+
+        viewer_id = second.id
+        response = await client.get(f"/api/users/me/stats/partners/{partner.id}?days=30")
+        # They played together once, so the other viewer must get their own result.
+        assert response.json()["record"]["games_played"] == 1
+        response = await client.get(games_url, params={"opponent_id": first.id})
+        assert response.status_code == 200
+        assert [game["my_score"] for game in response.json()["games"]] == [18]
+        viewer_id = deleted.id
+        response = await client.get(f"/api/users/me/stats/partners/{partner.id}?days=30")
+        assert response.status_code == 200
+        assert response.json() is None

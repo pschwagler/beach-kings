@@ -15,14 +15,17 @@ import RefreshScrollView from '@/components/refresh/RefreshScrollView';
  * Wireframe ref: my-stats.html
  */
 
-import React, { useCallback } from 'react';
+import React from 'react';
 import AppText from '@/components/ui/AppText';
-import { View, ScrollView, } from 'react-native';
+import { View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import TopNav from '@/components/ui/TopNav';
 import { formatElo, formatWinRate } from '@/lib/formatters';
+import { routes } from '@/lib/navigation';
 import { useMyStatsScreen, type TimeFilter } from './useMyStatsScreen';
+import { useBreakdownBrowse } from './useBreakdownBrowse';
 import StatsSkeleton from './StatsSkeleton';
 import StatsErrorState from './StatsErrorState';
 import TrophyRow from './TrophyRow';
@@ -140,18 +143,19 @@ function TimeChips({ active, onSelect }: TimeChipsProps): React.ReactNode {
 // ---------------------------------------------------------------------------
 
 export default function MyStatsScreen(): React.ReactNode {
+  const router = useRouter();
   const {
     stats,
     isLoading,
     error,
     isRefreshing,
     timeFilter,
-    breakdownTab,
+    filters,
     setTimeFilter,
-    setBreakdownTab,
     onRefresh,
     onRetry,
   } = useMyStatsScreen();
+  const breakdown = useBreakdownBrowse(stats);
 
   // --- Loading skeleton ---
   if (isLoading && !isRefreshing) {
@@ -209,7 +213,9 @@ export default function MyStatsScreen(): React.ReactNode {
         className="flex-1"
         contentContainerStyle={{ paddingBottom: 100 }}
         onRefresh={onRefresh}
-          refreshScope={timeFilter}
+        refreshScope={timeFilter}
+        keyboardDismissMode="on-drag"
+        keyboardShouldPersistTaps="handled"
       >
         {error != null ? (
           <View className="px-4 pt-4">
@@ -277,10 +283,8 @@ export default function MyStatsScreen(): React.ReactNode {
             Breakdown
           </AppText>
           <BreakdownTable
-            tab={breakdownTab}
-            partners={stats.partners}
-            opponents={stats.opponents}
-            onTabChange={setBreakdownTab}
+            browse={breakdown}
+            onPressPartner={(partnerId) => router.push(routes.myStatsPartner(partnerId, filters))}
           />
         </View>
       </RefreshScrollView>

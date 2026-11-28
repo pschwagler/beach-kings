@@ -1,7 +1,7 @@
-import { queryOptions } from '@tanstack/react-query';
-import type { MyStatsPayload } from '@beach-kings/shared';
+import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import type { MyStatsMatchupCursor, MyStatsPayload } from '@beach-kings/shared';
 import { api } from '@/lib/api';
-import { statsKeys, type MyStatsFilters } from './keys';
+import { statsKeys, type MatchupOpponentFilter, type MyStatsFilters } from './keys';
 
 const STATS_STALE_TIME_MS = 30_000;
 
@@ -14,6 +14,32 @@ export const statsQueries = {
         days: filters.days ?? null,
       }, { signal }),
       enabled: enabled && userId > 0,
+      staleTime: STATS_STALE_TIME_MS,
+    }),
+  partner: (userId: number, partnerId: number, filters: MyStatsFilters = {}) =>
+    queryOptions({
+      queryKey: statsKeys.partner(userId, partnerId, filters),
+      queryFn: ({ signal }) => api.getMyStatsPartnerMatchups(partnerId, filters, { signal }),
+      enabled: userId > 0 && Number.isSafeInteger(partnerId) && partnerId > 0,
+      staleTime: STATS_STALE_TIME_MS,
+    }),
+  partnerGames: (
+    userId: number, partnerId: number, opponent: MatchupOpponentFilter | null, filters: MyStatsFilters,
+  ) =>
+    infiniteQueryOptions({
+      queryKey: statsKeys.partnerGames(userId, partnerId, opponent, filters),
+      queryFn: ({ signal, pageParam }) => {
+        if (opponent == null) throw new Error('Missing matchup opponent');
+        return api.getMyStatsPartnerGames(partnerId, {
+          ...filters,
+          ...opponent,
+          before_date: pageParam?.session_date,
+          before_id: pageParam?.id,
+        }, { signal });
+      },
+      initialPageParam: null as MyStatsMatchupCursor | null,
+      getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
+      enabled: userId > 0 && partnerId > 0 && opponent != null,
       staleTime: STATS_STALE_TIME_MS,
     }),
 } as const;
