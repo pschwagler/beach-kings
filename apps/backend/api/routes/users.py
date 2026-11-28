@@ -217,6 +217,8 @@ async def get_current_user_player(
 
 @router.get("/api/users/me/stats", response_model=MyStatsPayload)
 async def get_my_stats(
+    request: Request,
+    response: Response,
     current_user: dict = Depends(require_verified_player),
     session: AsyncSession = Depends(get_db_session),
     league_id: Optional[int] = Query(
@@ -249,6 +251,7 @@ async def get_my_stats(
             player_id=player_id,
             league_id=league_id,
             days=days,
+            include_tournament_partners=await can_view_tournament(session, request, current_user),
         )
     except Exception as e:
         logger.error(f"Error fetching my stats for player {player_id}: {e}")
@@ -257,6 +260,7 @@ async def get_my_stats(
     if payload is None:
         raise HTTPException(status_code=404, detail="Player not found.")
 
+    response.headers["Cache-Control"] = "private, no-store"
     return payload
 
 

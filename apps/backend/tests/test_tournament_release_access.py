@@ -24,6 +24,7 @@ from backend.database.models import (
     User,
 )
 from backend.services import auth_service
+from backend.services.stats.stats_calc_data import calculate_global_stats_async
 from backend.services.tournaments import access, service
 
 
@@ -228,6 +229,7 @@ async def test_ordinary_history_and_session_reads_enforce_pilot_access(db_sessio
     )
     db_session.add_all([event, *matches, flag])
     await db_session.commit()
+    await calculate_global_stats_async(db_session)
 
     async def database():
         yield db_session
@@ -262,6 +264,21 @@ async def test_ordinary_history_and_session_reads_enforce_pilot_access(db_sessio
                 assert {row["id"] for row in payload["games"]} == expected
                 if path == "/api/users/me/games":
                     assert payload["total"] == len(expected)
+            for filters in ({}, {"days": 3650}):
+                stats = await client.get("/api/users/me/stats", params=filters, headers=headers)
+                matchups = await client.get(
+                    f"/api/users/me/stats/partners/{partner.id}", params=filters, headers=headers
+                )
+                assert stats.status_code == 200, stats.text
+                assert matchups.status_code == 200, matchups.text
+                assert stats.json()["overall"]["games_played"] == len(matches)
+                partner_row = next(
+                    row for row in stats.json()["partners"] if row["player_id"] == partner.id
+                )
+                record = matchups.json()["record"]
+                assert record["games_played"] == len(expected)
+                for field in ("games_played", "wins", "losses", "ties", "win_rate"):
+                    assert partner_row[field] == record[field]
             for path in (
                 f"/api/sessions/{backing.id}",
                 f"/api/sessions/{backing.id}/matches",
