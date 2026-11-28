@@ -63,11 +63,15 @@ def release(monkeypatch):
     db.expired = False
     app.dependency_overrides[get_db_session] = database
     app.dependency_overrides[get_tournament_viewer] = viewer
+    # Route-level tests supply their own database. App lifespan would start
+    # unrelated production workers on a separate event loop and connection pool.
+    client = TestClient(app, raise_server_exceptions=True)
     try:
-        with TestClient(app, raise_server_exceptions=True) as client:
-            yield client, flag, db, load
+        yield client, flag, db, load
     finally:
-        app.dependency_overrides.clear()
+        client.close()
+        app.dependency_overrides.pop(get_db_session, None)
+        app.dependency_overrides.pop(get_tournament_viewer, None)
 
 
 @pytest.mark.parametrize(
