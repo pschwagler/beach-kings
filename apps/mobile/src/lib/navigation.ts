@@ -105,13 +105,17 @@ export const routes = {
     return `/(stack)/scan-scoresheet${params.length ? `?${params.join('&')}` : ''}` as const;
   },
   createLeague: () => '/(stack)/create-league' as const,
+  chooseTournamentFormat: () => '/(stack)/tournaments/new' as const,
   createTournament: () => '/(stack)/tournament/create' as const,
+  editTournament: (id: number) => `/(stack)/tournament/create?edit=${id}` as const,
+  seedTournament: (id: number) => `/(stack)/tournament/${id}/seeding` as const,
 
   // ---- Stack: discovery ----
   findPlayers: () => '/(stack)/find-players' as const,
   findLeagues: () => '/(stack)/find-leagues' as const,
   courts: () => '/(stack)/courts' as const,
   tournaments: () => '/(stack)/tournaments' as const,
+  fixedPartnerTournaments: () => '/(stack)/tournaments/fixed-partners' as const,
 
   // ---- Stack: personal ----
   myGames: () => '/(stack)/my-games' as const,
@@ -285,8 +289,11 @@ export const routeUp: Record<string, UpTarget> = {
 
   // Tournaments
   '(stack)/tournaments': routes.home(),
-  '(stack)/tournament/[id]': routes.tournaments(),
-  '(stack)/tournament/create': routes.tournaments(),
+  '(stack)/tournaments/new': routes.tournaments(),
+  '(stack)/tournaments/fixed-partners': routes.tournaments(),
+  '(stack)/tournament/[id]': routes.fixedPartnerTournaments(),
+  '(stack)/tournament/[id]/seeding': (p) => routes.tournament(firstParam(p.id)),
+  '(stack)/tournament/create': routes.fixedPartnerTournaments(),
 
   // Games (personal)
   '(stack)/my-games': routes.profile(),

@@ -278,6 +278,8 @@ export interface SessionGame {
  */
 export interface SessionDetail {
   readonly id: number;
+  /** Route canonical tournament games back to tournament controls. */
+  readonly tournament_id?: number | null;
   /** Shareable join code, e.g. "BK4XJ9P2". Null when the session does not have one. */
   readonly code: string | null;
   readonly season_id?: number | null;

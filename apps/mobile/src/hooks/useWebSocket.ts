@@ -15,6 +15,8 @@ export interface UseWebSocketOptions {
   readonly enabled?: boolean;
   /** Invoked for every inbound message payload. */
   readonly onMessage?: (data: unknown) => void;
+  /** Optional first frame, sent before ordinary messages or keepalives. */
+  readonly initialMessage?: () => Promise<unknown>;
   /** Initial reconnect delay in milliseconds. Default: 3 000. */
   readonly reconnectBaseMs?: number;
   /** Maximum reconnect delay (caps exponential backoff). Default: 30 000. */
@@ -45,6 +47,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
     url,
     enabled = true,
     onMessage,
+    initialMessage,
     reconnectBaseMs = 3_000,
     reconnectMaxMs = 30_000,
     pingIntervalMs = 30_000,
@@ -96,14 +99,21 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
 
     ws.onopen = () => {
       if (!mountedRef.current) return;
-      reconnectAttemptsRef.current = 0;
-      setIsConnected(true);
-
-      pingTimerRef.current = setInterval(() => {
-        if (ws.readyState === WebSocket.OPEN) {
-          ws.send(PING_PAYLOAD);
-        }
-      }, pingIntervalMs);
+      const ready = () => {
+        if (!mountedRef.current || socketRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        reconnectAttemptsRef.current = 0;
+        setIsConnected(true);
+        pingTimerRef.current = setInterval(() => {
+          if (ws.readyState === WebSocket.OPEN) ws.send(PING_PAYLOAD);
+        }, pingIntervalMs);
+      };
+      if (initialMessage) {
+        void initialMessage().then((value) => {
+          if (!mountedRef.current || socketRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+          ws.send(JSON.stringify(value));
+          ready();
+        }).catch(() => ws.close());
+      } else ready();
     };
 
     ws.onmessage = (event) => {
@@ -151,6 +161,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
     url,
     enabled,
     onMessage,
+    initialMessage,
     pingIntervalMs,
     reconnectBaseMs,
     reconnectMaxMs,

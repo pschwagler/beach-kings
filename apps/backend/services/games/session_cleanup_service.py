@@ -21,6 +21,7 @@ from backend.database.models import (
     Match,
     Player,
     NotificationType,
+    TeamTournament,
 )
 from backend.utils.datetime_utils import utcnow
 
@@ -81,6 +82,9 @@ class SessionCleanupService:
                     and_(
                         Session.status == SessionStatus.ACTIVE,
                         Session.updated_at < cutoff,
+                        ~select(TeamTournament.id)
+                        .where(TeamTournament.session_id == Session.id)
+                        .exists(),
                     )
                 )
             )
@@ -107,6 +111,12 @@ class SessionCleanupService:
             stale_session: The stale Session ORM object
         """
         session_id = stale_session.id
+        # Tournament phases own submission; inactivity must never advance them.
+        tournament_id = await session.scalar(
+            select(TeamTournament.id).where(TeamTournament.session_id == session_id)
+        )
+        if tournament_id is not None:
+            return
         created_by = stale_session.created_by
         session_name = stale_session.name
         # Read league_id directly off the ORM row — avoids a Season subquery and

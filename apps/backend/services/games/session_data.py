@@ -68,6 +68,7 @@ from backend.database.models import (
     SeasonRatingHistory,
     SessionStatus,
     Location,
+    TeamTournament,
 )
 from backend.services.leagues.league_lifecycle import (
     LeagueArchivedError,
@@ -261,11 +262,12 @@ async def get_open_sessions_for_user(
         .outerjoin(creator_alias, Session.created_by == creator_alias.id)
         .outerjoin(Court, Session.court_id == Court.id)
         .where(
+            ~select(TeamTournament.id).where(TeamTournament.session_id == Session.id).exists(),
             or_(
                 Session.created_by == player_id,
                 Session.id.in_(match_sess.scalar_subquery()),
                 Session.id.in_(part_sess.scalar_subquery()),
-            )
+            ),
         )
         .order_by(Session.updated_at.desc(), Session.id.desc())
     )

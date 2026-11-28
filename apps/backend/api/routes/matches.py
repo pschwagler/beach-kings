@@ -23,6 +23,7 @@ from backend.api.routes import limiter
 from backend.api.routes.sessions import (
     require_session_collaborator,
     require_session_manager,
+    reject_tournament_session_mutation,
 )
 from backend.api import auth_dependencies
 from backend.database.db import get_db_session
@@ -98,6 +99,8 @@ async def _authorize_session_match_mutation(
     # Establish that the caller may know this session exists before disclosing
     # its lifecycle state or mutation rules.
     await require_session_collaborator(db_session, session_obj, user)
+
+    await reject_tournament_session_mutation(db_session, session_id)
 
     session_status = session_obj.get("status")
     if session_status not in ("ACTIVE", "SUBMITTED", "EDITED"):

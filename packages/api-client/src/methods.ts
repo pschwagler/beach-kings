@@ -24,6 +24,7 @@ import { createSocialMethods } from './socialMethods';
 import { createStatsMethods } from './statsMethods';
 import { createUserMethods } from './userMethods';
 import { createModerationMethods } from './moderationMethods';
+import { createTournamentMethods } from './tournamentMethods';
 
 // Re-exported for backwards compatibility with deep imports from './methods'.
 export { mapPublicPlayerToPlayer } from './playerMethods';
@@ -66,6 +67,8 @@ export function createApiMethods(client: ApiClient) {
     ...createLeagueInviteMethods(api),
     // Blocking and safety reports
     ...createModerationMethods(api),
+    // Fixed-partner tournaments (separate from KOB)
+    ...createTournamentMethods(api),
   };
 }
 

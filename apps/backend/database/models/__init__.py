@@ -1,5 +1,5 @@
-from .feature_flags import FeatureFlag, FeatureFlagChange
 from .enums import SessionStatus
+from .feature_flags import FeatureFlag, FeatureFlagChange
 from .enums import OpenSignupsMode
 from .enums import SignupEventType
 from .enums import ScoringSystem
@@ -74,6 +74,11 @@ from .kob import TournamentFormat
 from .kob import KobTournament
 from .kob import KobPlayer
 from .kob import KobMatch
+from .team_tournaments import TeamTournament
+from .team_tournaments import TeamTournamentTeam
+from .team_tournaments import TeamTournamentFixture
+from .team_tournaments import TeamTournamentGame
+from .team_tournaments import TeamTournamentAction
 from .awards import SeasonAward
 from .leagues import LeagueHomeCourt
 from .push import DeviceToken
@@ -164,6 +169,11 @@ __all__ = [
     "KobTournament",
     "KobPlayer",
     "KobMatch",
+    "TeamTournament",
+    "TeamTournamentTeam",
+    "TeamTournamentFixture",
+    "TeamTournamentGame",
+    "TeamTournamentAction",
     "SeasonAward",
     "LeagueHomeCourt",
     "DeviceToken",

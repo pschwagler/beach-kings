@@ -4,6 +4,7 @@
  */
 
 import React, { useCallback, useEffect, useRef } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -28,6 +29,9 @@ import DashboardSkeleton from '@/components/home/DashboardSkeleton';
 import HomeSectionSkeleton from '@/components/home/HomeSectionSkeleton';
 import MyStatsWidget from '@/components/home/MyStatsWidget';
 import EarlyReleaseFeedback from '@/components/home/EarlyReleaseFeedback';
+import TournamentsHomeSection from '@/components/home/TournamentsHomeSection';
+import { tournamentQueries } from '@/features/tournaments/queries';
+import { useFeatureFlag } from '@/features/feature-flags/queries';
 import { registerRootTabScroll } from '@/lib/rootTabScroll';
 
 function isActivelyPending(query: {
@@ -88,6 +92,8 @@ export default function HomeScreen(): React.ReactNode {
   const router = useRouter();
   const scrollRef = useRef<ScrollView>(null);
   const { profileComplete, user } = useAuth();
+  const tournamentFlag = useFeatureFlag('tournaments');
+  const tournaments = useQuery({ ...tournamentQueries.mine(user?.id ?? 0), enabled: Boolean(user) && tournamentFlag.enabled });
   const { unreadCount, dmUnreadCount } = useNotifications();
 
   const dashboard = useDashboard();
@@ -104,13 +110,25 @@ export default function HomeScreen(): React.ReactNode {
     cancelRefresh,
   } = dashboard;
 
-  const refresh = useHomeRefresh(refetchAll, cancelRefresh, user?.id);
+  const refetchTournaments = tournaments.refetch;
+  const canFetchTournaments = user != null && tournamentFlag.enabled;
+  const refreshHome = useCallback(async () => {
+    await Promise.all([
+      refetchAll(),
+      ...(canFetchTournaments ? [refetchTournaments({ cancelRefetch: false, throwOnError: true })] : []),
+    ]);
+  }, [refetchAll, canFetchTournaments, refetchTournaments]);
+  const refresh = useHomeRefresh(refreshHome, cancelRefresh, user?.id);
 
   const refetchPlayer = player.refetch;
   const refetchActiveSession = activeSession.refetch;
   const refreshCriticalData = useCallback(async () => {
-    await Promise.allSettled([refetchPlayer({ cancelRefetch: false }), refetchActiveSession({ cancelRefetch: false })]);
-  }, [refetchActiveSession, refetchPlayer]);
+    await Promise.allSettled([
+      refetchPlayer({ cancelRefetch: false }),
+      refetchActiveSession({ cancelRefetch: false }),
+      ...(canFetchTournaments ? [refetchTournaments({ cancelRefetch: false })] : []),
+    ]);
+  }, [refetchActiveSession, refetchPlayer, refetchTournaments, canFetchTournaments]);
   useRefreshOnFocus(refreshCriticalData, 0);
 
   useEffect(
@@ -255,6 +273,16 @@ export default function HomeScreen(): React.ReactNode {
                 />
               )}
             </View>
+
+            {canFetchTournaments && <TournamentsHomeSection
+              events={tournaments.data ?? []}
+              isPending={tournaments.isPending}
+              isError={tournaments.isError}
+              onRetry={() => { void tournaments.refetch(); }}
+              onViewAll={() => router.push(routes.tournaments())}
+              onCreate={() => router.push(routes.chooseTournamentFormat())}
+              onOpen={(id) => router.push(routes.tournament(id))}
+            />}
 
             <View testID="home-my-stats-section" className="mb-lg">
               <SectionHeader

@@ -1,43 +1,52 @@
 import React from 'react';
-import { render as renderTestingLibrary, screen } from '@testing-library/react-native';
-import TournamentsRoute from '../../../../app/(stack)/tournaments';
+import { fireEvent, render, screen } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import TournamentsRoute from '../../../../app/(stack)/tournaments/fixed-partners';
 import ThemeProvider from '@/contexts/ThemeContext';
+import { api } from '@/lib/api';
+import { tournamentFixture } from '../../../../test-support/tournamentFixture';
 
-function render(ui: React.ReactElement): ReturnType<typeof renderTestingLibrary> {
-  return renderTestingLibrary(<ThemeProvider>{ui}</ThemeProvider>);
+const mockPush = jest.fn();
+jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: jest.fn(() => ({ enabled: true, isLoading: false })) }));
+let mockUser: { id: number } | null = { id: 1 };
+jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: mockUser }) }));
+jest.mock('@/lib/api', () => ({ api: { getMyTeamTournaments: jest.fn() } }));
+jest.mock('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light', setColorScheme: jest.fn() }), vars: (values: object) => values }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush, canGoBack: () => false, back: jest.fn(), replace: jest.fn() }), useSegments: () => ['(stack)', 'tournaments'], useLocalSearchParams: () => ({}) }));
+
+function mount() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><ThemeProvider><TournamentsRoute /></ThemeProvider></QueryClientProvider>);
 }
 
-jest.mock('nativewind', () => ({
-  useColorScheme: () => ({ colorScheme: 'light', setColorScheme: jest.fn() }),
-  vars: (values: object) => values,
-}));
+beforeEach(() => { jest.clearAllMocks(); mockUser = { id: 1 }; });
 
-jest.mock('expo-router', () => ({
-  useRouter: () => ({ canGoBack: () => false, back: jest.fn(), replace: jest.fn() }),
-  useSegments: () => ['(stack)', 'tournaments'],
-  useLocalSearchParams: () => ({}),
-}));
-
-jest.mock('react-native-safe-area-context', () => {
-  const React = require('react');
-  const { View } = require('react-native');
-  return { SafeAreaView: ({ children }: { children?: React.ReactNode }) => <View>{children}</View> };
+it('opens the actual event from the loaded list', async () => {
+  jest.mocked(api.getMyTeamTournaments).mockResolvedValue([tournamentFixture()]);
+  mount();
+  fireEvent.press(await screen.findByTestId('tournament-row-1'));
+  expect(mockPush).toHaveBeenCalledWith('/(stack)/tournament/1');
 });
 
-jest.mock('@/components/ui/icons', () => ({ ChevronLeftIcon: () => null }));
+it('reports a fetch failure instead of suggesting the field is empty', async () => {
+  jest.mocked(api.getMyTeamTournaments).mockRejectedValue(new Error('offline'));
+  mount();
+  expect(await screen.findByText('Could not load tournaments')).toBeTruthy();
+  expect(screen.queryByText('Run a tournament')).toBeNull();
+});
 
-jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: jest.fn(() => ({ enabled: true, isLoading: false })) }));
-
-it('renders an explicit unavailable state instead of tournament fixture data', () => {
-  render(<TournamentsRoute />);
-  expect(screen.getByText('Tournament browsing and management are coming soon.')).toBeTruthy();
-  expect(screen.queryByText('Spring King of the Beach')).toBeNull();
+it('shows sign in when the personalized query is disabled', () => {
+  mockUser = null;
+  mount();
+  fireEvent.press(screen.getByText('Sign in'));
+  expect(mockPush).toHaveBeenCalledWith('/(auth)/login');
+  expect(api.getMyTeamTournaments).not.toHaveBeenCalled();
 });
 
 
 it('shows unavailable when the server flag is disabled', () => {
   const { useFeatureFlag } = require('@/features/feature-flags/queries');
   useFeatureFlag.mockReturnValue({ enabled: false, isLoading: false });
-  render(<TournamentsRoute />);
+  mount();
   expect(screen.getByText('Tournaments are currently unavailable for your account.')).toBeTruthy();
 });

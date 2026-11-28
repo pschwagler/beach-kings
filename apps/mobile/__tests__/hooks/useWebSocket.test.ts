@@ -114,6 +114,32 @@ function latestWs(): FakeWebSocketInstance {
   return ws;
 }
 
+it('sends the authentication frame before starting keepalives', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const initialMessage = () => pending;
+  renderHook(() => useWebSocket({ url: 'ws://localhost/live', initialMessage, pingIntervalMs: 10 }));
+  const ws = latestWs();
+  act(() => { ws.simulateOpen(); jest.advanceTimersByTime(100); });
+  expect(ws.send).not.toHaveBeenCalled();
+  await act(async () => { finish({ type: 'auth', token: 'test-only' }); await pending; });
+  expect(ws.send).toHaveBeenNthCalledWith(1, JSON.stringify({ type: 'auth', token: 'test-only' }));
+  act(() => jest.advanceTimersByTime(10));
+  expect(ws.send).toHaveBeenNthCalledWith(2, 'ping');
+});
+
+it('does not send delayed credentials after the socket is unmounted', async () => {
+  let finish!: (value: unknown) => void;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const initialMessage = () => pending;
+  const { unmount } = renderHook(() => useWebSocket({ url: 'ws://localhost/live', initialMessage }));
+  const ws = latestWs();
+  act(() => ws.simulateOpen());
+  unmount();
+  await act(async () => { finish({ type: 'auth', token: 'test-only' }); await pending; });
+  expect(ws.send).not.toHaveBeenCalled();
+});
+
 // ---------------------------------------------------------------------------
 // Connection
 // ---------------------------------------------------------------------------

@@ -59,6 +59,7 @@ function GripHandle(): React.ReactNode {
 // ---------------------------------------------------------------------------
 
 interface PlayerChipProps {
+  readonly rosterLocked?: boolean;
   readonly slot: PlayerSlot;
   readonly index: 0 | 1;
   readonly team: 1 | 2;
@@ -205,6 +206,14 @@ const PlayerChip = React.memo(function PlayerChip(
   props: PlayerChipProps,
 ): React.ReactNode {
   const { slot, index, team, isActive, onPress } = props;
+  if (props.rosterLocked) {
+    return (
+      <View testID={`fixed-team${team}-slot${index}`} className="min-h-[44px] flex-row items-center gap-2 py-2">
+        <Avatar name={slot.display_name} imageUrl={slot.avatar_url} size="sm" accessible={false} />
+        <AppText className="flex-1 text-[14px] font-bold text-default" numberOfLines={2}>{slot.display_name}</AppText>
+      </View>
+    );
+  }
   const isEmpty = slot.player_id == null;
 
   if (isEmpty) {
@@ -240,13 +249,15 @@ const PlayerChip = React.memo(function PlayerChip(
 // ---------------------------------------------------------------------------
 
 interface ScoreDisplayProps {
+  readonly dense?: boolean;
+  readonly readOnly?: boolean;
   readonly score: number;
   readonly team: 1 | 2;
   readonly isActive: boolean;
   readonly onPress: () => void;
 }
 
-function ScoreDisplay({ score, team, isActive, onPress }: ScoreDisplayProps): React.ReactNode {
+function ScoreDisplay({ score, team, isActive, onPress, readOnly, dense }: ScoreDisplayProps): React.ReactNode {
   const isTeal = team === 1;
   const palette = usePaletteColors();
   const ringColor = isTeal ? palette.brandTeal : palette.brandGold;
@@ -255,7 +266,8 @@ function ScoreDisplay({ score, team, isActive, onPress }: ScoreDisplayProps): Re
     <Pressable
       testID={`score-box-team${team}`}
       onPress={onPress}
-      accessibilityRole="button"
+      disabled={readOnly}
+      accessibilityRole={readOnly ? 'text' : 'button'}
       accessibilityLabel={`Team ${team} score, ${score}`}
       accessibilityValue={{ now: score, text: String(score) }}
       accessibilityState={{ selected: isActive }}
@@ -273,10 +285,10 @@ function ScoreDisplay({ score, team, isActive, onPress }: ScoreDisplayProps): Re
         <AppText
           testID={`score-display-team${team}`}
           family="display"
-          className={`text-[72px] font-bold leading-none text-center ${
+          className={`${dense ? 'text-[48px]' : 'text-[72px]'} font-bold leading-none text-center ${
             isTeal ? 'text-brand-teal' : 'text-warning'
           }`}
-          style={{ opacity: 0.85, minWidth: 90 }}
+          style={{ opacity: 0.85, minWidth: 90, ...(dense ? { fontSize: 48, lineHeight: 52 } : {}) }}
         >
           {String(score).padStart(2, '0')}
         </AppText>
@@ -290,6 +302,9 @@ function ScoreDisplay({ score, team, isActive, onPress }: ScoreDisplayProps): Re
 // ---------------------------------------------------------------------------
 
 interface BoardHalfProps {
+  readonly dense?: boolean;
+  readonly rosterLocked?: boolean;
+  readonly readOnly?: boolean;
   readonly team: 1 | 2;
   readonly slots: readonly [PlayerSlot, PlayerSlot];
   readonly score: number;
@@ -311,6 +326,9 @@ interface BoardHalfProps {
 }
 
 const BoardHalf = React.memo(function BoardHalf({
+  dense,
+  rosterLocked,
+  readOnly,
   team,
   slots,
   score,
@@ -354,7 +372,7 @@ const BoardHalf = React.memo(function BoardHalf({
 
   return (
     <View
-      className={`${stacked ? 'w-full' : 'flex-1'} items-center gap-3 px-3 py-5 ${
+      className={`${stacked ? 'w-full' : 'flex-1'} items-center ${dense ? 'gap-1 px-2 py-2' : 'gap-3 px-3 py-5'} ${
         isTeal ? 'bg-info-tint' : 'bg-warning-tint'
       }`}
     >
@@ -363,11 +381,12 @@ const BoardHalf = React.memo(function BoardHalf({
           isTeal ? 'text-brand-teal' : 'text-warning'
         }`}
       >
-        Team {team}
+        {dense ? '' : `Team ${team}`}
       </AppText>
 
       <View className="w-full gap-2">
         <PlayerChip
+          rosterLocked={rosterLocked}
           slot={slots[0]}
           index={0}
           team={team}
@@ -383,6 +402,7 @@ const BoardHalf = React.memo(function BoardHalf({
           onDragCancel={onChipDragCancel}
         />
         <PlayerChip
+          rosterLocked={rosterLocked}
           slot={slots[1]}
           index={1}
           team={team}
@@ -401,6 +421,8 @@ const BoardHalf = React.memo(function BoardHalf({
 
       {!isBuilding && (
         <ScoreDisplay
+          dense={dense}
+          readOnly={readOnly}
           score={score}
           team={team}
           isActive={activeScoreTeam === team}
@@ -416,6 +438,10 @@ const BoardHalf = React.memo(function BoardHalf({
 // ---------------------------------------------------------------------------
 
 interface ScoreBoardProps {
+  /** Compact fixed-roster scoring without changing ordinary game entry. */
+  readonly dense?: boolean;
+  /** Fixed fixture rosters have no player pickers, remove actions, or drag gestures. */
+  readonly rosterLocked?: boolean;
   readonly team1Slots: readonly [PlayerSlot, PlayerSlot];
   readonly team2Slots: readonly [PlayerSlot, PlayerSlot];
   readonly score1: number;
@@ -579,6 +605,8 @@ function GhostChip({ visible, label, team, ghostX, ghostY }: GhostChipProps): Re
 }
 
 function ScoreBoard({
+  dense = false,
+  rosterLocked = false,
   team1Slots,
   team2Slots,
   score1,
@@ -712,6 +740,9 @@ function ScoreBoard({
         className={compactStacked ? 'flex-col' : 'flex-row'}
       >
         <BoardHalf
+        dense={dense}
+        rosterLocked={rosterLocked}
+        readOnly={rosterLocked && onScoreTeamPress == null}
         team={1}
         slots={team1Slots}
         score={score1}
@@ -738,6 +769,9 @@ function ScoreBoard({
         />
 
         <BoardHalf
+        dense={dense}
+        rosterLocked={rosterLocked}
+        readOnly={rosterLocked && onScoreTeamPress == null}
         team={2}
         slots={team2Slots}
         score={score2}

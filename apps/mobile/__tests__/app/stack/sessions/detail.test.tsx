@@ -363,6 +363,14 @@ describe('SessionDetailScreen — data rendering', () => {
 // ---------------------------------------------------------------------------
 
 describe('SessionDetailScreen — active session actions', () => {
+  it('returns a tournament game opened from history to tournament controls', async () => {
+    mockGetSessionById.mockResolvedValue({ ...MOCK_SESSION_ACTIVE, tournament_id: 73 });
+    renderRoute();
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(stack)/tournament/73'));
+    expect(screen.queryByTestId('session-add-game-btn')).toBeNull();
+    expect(screen.queryByTestId('session-submit-btn')).toBeNull();
+  });
+
   it('renders Add Game button for active sessions', async () => {
     renderRoute();
     await waitFor(() => {

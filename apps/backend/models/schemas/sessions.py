@@ -245,6 +245,7 @@ class SessionRosterDetailResponse(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     id: int
+    tournament_id: Optional[int] = None
     code: Optional[str] = None
     court_name: Optional[str] = None
     court_id: Optional[int] = None

@@ -3,6 +3,8 @@ import { privateKeys, publicKeys } from '@/infrastructure/query/keys';
 export const courtKeys = {
   public: () => [...publicKeys.root, 'courts'] as const,
   reviewTags: () => [...courtKeys.public(), 'review-tags'] as const,
+  places: (text: string, latitude: number | null, longitude: number | null) =>
+    [...courtKeys.public(), 'places', text, latitude, longitude] as const,
   all: (userId: number) => [...privateKeys.user(userId), 'courts'] as const,
   nearby: (
     userId: number,
