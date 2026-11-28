@@ -4,7 +4,7 @@ import { api } from '@/lib/api';
 import { leagueKeys } from '@/features/leagues';
 import { playerKeys } from '@/features/player';
 import { sessionKeys } from '@/features/sessions';
-import { statsKeys } from '@/features/stats';
+import { myStatsPeriodFilter, statsKeys } from '@/features/stats';
 import { matchKeys } from './keys';
 
 const DEFAULT_POLL_INTERVAL_MS = 1_000;
@@ -70,7 +70,7 @@ async function invalidateImmediateData(
     queryClient.invalidateQueries({ queryKey: sessionKeys.all(context.userId) }),
     queryClient.invalidateQueries({ queryKey: matchKeys.all(context.userId) }),
     queryClient.invalidateQueries({ queryKey: statsKeys.partnersRoot(context.userId) }),
-    queryClient.invalidateQueries({ queryKey: statsKeys.myScope(context.userId, 'windowed') }),
+    queryClient.invalidateQueries(myStatsPeriodFilter(context.userId, 'windowed')),
   ];
   if (context.leagueId != null) {
     requests.push(queryClient.invalidateQueries({
@@ -102,7 +102,7 @@ async function invalidateDerivedStats(
       refetchType,
     }),
     queryClient.invalidateQueries({
-      queryKey: statsKeys.myScope(context.userId, 'lifetime'),
+      ...myStatsPeriodFilter(context.userId, 'lifetime'),
       refetchType,
     }),
   ];

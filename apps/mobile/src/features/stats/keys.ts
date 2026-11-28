@@ -1,3 +1,4 @@
+import type { QueryFilters } from '@tanstack/react-query';
 import { privateKeys } from '@/infrastructure/query/keys';
 
 export interface MyStatsFilters {
@@ -20,10 +21,9 @@ function filterKey(filters: MyStatsFilters) {
 export const statsKeys = {
   root: (userId: number) => [...privateKeys.user(userId), 'stats'] as const,
   myRoot: (userId: number) => [...statsKeys.root(userId), 'me'] as const,
-  myScope: (userId: number, period: 'lifetime' | 'windowed') => [...statsKeys.myRoot(userId), period] as const,
   partnersRoot: (userId: number) => [...statsKeys.root(userId), 'partner'] as const,
   my: (userId: number, filters: MyStatsFilters = {}) => [
-    ...statsKeys.myScope(userId, filters.days == null ? 'lifetime' : 'windowed'),
+    ...statsKeys.myRoot(userId),
     filterKey(filters),
   ] as const,
   partner: (userId: number, partnerId: number, filters: MyStatsFilters = {}) => [
@@ -39,3 +39,16 @@ export const statsKeys = {
     opponent,
   ] as const,
 } as const;
+
+/** Match raw date-window reads or pre-aggregated lifetime/league reads. */
+export function myStatsPeriodFilter(userId: number, period: 'lifetime' | 'windowed'): QueryFilters {
+  const queryKey = statsKeys.myRoot(userId);
+  return {
+    queryKey,
+    predicate: (query) => {
+      const filters = query.queryKey[queryKey.length];
+      if (filters == null || typeof filters !== 'object' || !('days' in filters)) return false;
+      return period === 'windowed' ? typeof filters.days === 'number' : filters.days === 'all';
+    },
+  };
+}

@@ -82,7 +82,7 @@ describe('game mutation cache reconciliation', () => {
           refetchType: 'active',
         },
         {
-          key: JSON.stringify(statsKeys.myScope(7, 'lifetime')),
+          key: JSON.stringify(statsKeys.myRoot(7)),
           refetchType: 'active',
         },
       ]));
