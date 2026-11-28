@@ -27,7 +27,15 @@ async def _load(db, tournament_id, fixture_id, actor_id):
 
 
 async def claim(
-    db, tournament_id, fixture_id, actor_id, device_id, *, takeover=False, game_number=1
+    db,
+    tournament_id,
+    fixture_id,
+    actor_id,
+    device_id,
+    *,
+    takeover=False,
+    game_number=1,
+    expected_score_version: tuple[int, int] | None = None,
 ):
     event, fixture = await _load(db, tournament_id, fixture_id, actor_id)
     service._check_current_phase(event, fixture)
@@ -35,13 +43,18 @@ async def claim(
     if game.status != "SCHEDULED":
         raise service.TournamentConflict("This game already has a result.")
     old = game.live_score or {}
+    current_version = (old.get("generation", 0), old.get("revision", 0))
+    if expected_score_version is not None and current_version != expected_score_version:
+        raise service.TournamentConflict(
+            "The synced score changed. Review it before applying your local score."
+        )
     if old.get("active") and not takeover:
         raise service.TournamentConflict(
             "Someone is keeping score. Confirm takeover to continue on this device."
         )
     token = secrets.token_urlsafe(32)
-    generation = old.get("generation", 0) + 1
-    revision = old.get("revision", 0) + 1
+    generation = current_version[0] + 1
+    revision = current_version[1] + 1
     game.live_score = {
         "team1_score": old.get("team1_score", 0),
         "team2_score": old.get("team2_score", 0),

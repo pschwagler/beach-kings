@@ -5,7 +5,7 @@ import re
 from datetime import datetime
 from typing import Optional, Union
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -21,16 +21,17 @@ from backend.database.models import (
     League,
     Match,
     SessionParticipant,
-    TeamTournament,
 )
 from backend.services import data_service, interaction_policy
 from backend.services.notifications.notification_service import (
     notify_players_about_session_submitted,
 )
+from backend.services.tournaments.access import require_tournament_session_access
 from backend.api.auth_dependencies import (
     _has_league_role,
     _is_system_admin,
     get_current_user,
+    get_current_user_optional,
     make_require_league_member,
 )
 from backend.models.schemas import (
@@ -58,14 +59,9 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-async def reject_tournament_session_mutation(db_session: AsyncSession, session_id: int) -> None:
+def reject_tournament_session_mutation(session_info: dict) -> None:
     """Tournament games and status are managed only through fixture lifecycle APIs."""
-    tournament_id = (
-        await db_session.execute(
-            select(TeamTournament.id).where(TeamTournament.session_id == session_id)
-        )
-    ).scalar_one_or_none()
-    if tournament_id is not None:
+    if session_info.get("tournament_id") is not None:
         raise HTTPException(
             status_code=409,
             detail="Manage this tournament from its tournament page.",
@@ -547,7 +543,7 @@ async def end_league_session(
             raise _session_not_found(session_id)
         await require_session_collaborator(session, session_obj, user)
 
-        await reject_tournament_session_mutation(session, session_id)
+        reject_tournament_session_mutation(session_obj)
 
         # Resolve context before lock_in_session commits the transaction
         session_name, resolved_league_id, league_name = await _resolve_session_context(
@@ -614,6 +610,9 @@ async def get_open_sessions(
 @router.get("/api/sessions/by-code/{code}/preview", response_model=SharedSessionPreviewResponse)
 async def get_shared_session_preview(
     code: str,
+    request: Request,
+    response: Response,
+    current_user: dict | None = Depends(get_current_user_optional),
     session: AsyncSession = Depends(get_db_session),
 ):
     """Preview a shared pickup or league session without granting write access.
@@ -624,6 +623,10 @@ async def get_shared_session_preview(
     sess = await data_service.get_session_by_code(session, code)
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
+    await require_tournament_session_access(
+        session, request, current_user, sess.get("tournament_id")
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     # Whitelist public display fields; never include private location coordinates.
     public_fields = (
         "id",
@@ -653,6 +656,8 @@ async def get_shared_session_preview(
 @router.get("/api/sessions/by-code/{code}", response_model=SessionDetailResponse)
 async def get_session_by_code(
     code: str,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -660,6 +665,10 @@ async def get_session_by_code(
     sess = await data_service.get_session_by_code(session, code)
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
+    await require_tournament_session_access(
+        session, request, current_user, sess.get("tournament_id")
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     # A pickup code permits joining and loading collaboration data. League
     # collaboration data still requires membership; read-only shared contents
     # are available separately through the code-scoped preview endpoint.
@@ -671,6 +680,8 @@ async def get_session_by_code(
 @router.get("/api/sessions/{session_id}", response_model=SessionRosterDetailResponse)
 async def get_session_detail(
     session_id: int,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -685,6 +696,9 @@ async def get_session_detail(
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     await require_session_collaborator(session, sess, current_user)
+    tournament_id = sess.get("tournament_id")
+    await require_tournament_session_access(session, request, current_user, tournament_id)
+    response.headers["Cache-Control"] = "private, no-store"
 
     # Fetch session-type, court, and ranking metadata in one query.
     sess_row = await session.execute(
@@ -695,10 +709,8 @@ async def get_session_detail(
             Session.start_time,
             Session.is_ranked,
             Court.name.label("court_name"),
-            TeamTournament.id.label("tournament_id"),
         )
         .outerjoin(Court, Session.court_id == Court.id)
-        .outerjoin(TeamTournament, TeamTournament.session_id == Session.id)
         .where(Session.id == session_id)
     )
     sess_extra = sess_row.one_or_none()
@@ -758,12 +770,14 @@ async def get_session_detail(
     games, user_wins, user_losses, user_rating_change = _build_games_and_user_stats(
         raw_games, player_id, rating_by_match
     )
-    can_edit_metadata = await _can_edit_session_metadata(session, sess, current_user)
+    can_edit_metadata = tournament_id is None and await _can_edit_session_metadata(
+        session, sess, current_user
+    )
 
     return {
         "id": sess["id"],
         "code": sess.get("code"),
-        "tournament_id": getattr(sess_extra, "tournament_id", None),
+        "tournament_id": tournament_id,
         "court_name": court_name,
         "court_id": court_id,
         "session_type": session_type,
@@ -787,6 +801,8 @@ async def get_session_detail(
 @router.get("/api/sessions/{session_id}/matches", response_model=list[SessionMatchItemResponse])
 async def get_session_matches(
     session_id: int,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -795,6 +811,10 @@ async def get_session_matches(
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     await require_session_collaborator(session, sess, current_user)
+    await require_tournament_session_access(
+        session, request, current_user, sess.get("tournament_id")
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     matches = await data_service.get_session_matches(session, session_id)
     return matches
 
@@ -804,6 +824,8 @@ async def get_session_matches(
 )
 async def get_session_participants(
     session_id: int,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -812,6 +834,10 @@ async def get_session_participants(
     if not sess:
         raise HTTPException(status_code=404, detail="Session not found")
     await require_session_collaborator(session, sess, current_user)
+    await require_tournament_session_access(
+        session, request, current_user, sess.get("tournament_id")
+    )
+    response.headers["Cache-Control"] = "private, no-store"
     participants = await data_service.get_session_participants(session, session_id)
     return participants
 
@@ -832,7 +858,7 @@ async def remove_session_participant(
     await require_session_collaborator(session, sess, current_user)
     if sess.get("status") != "ACTIVE":
         raise HTTPException(status_code=400, detail="Can only modify roster of an active session")
-    await reject_tournament_session_mutation(session, session_id)
+    reject_tournament_session_mutation(sess)
     if sess.get("created_by") == player_id:
         raise HTTPException(
             status_code=403, detail="Session creator cannot remove themselves from the session"
@@ -864,7 +890,7 @@ async def join_session_by_code(
         sess = await data_service.get_session_by_code(session, normalized_code)
         if not sess or sess.get("status") != "ACTIVE":
             raise HTTPException(status_code=404, detail="Session not found or not active")
-        await reject_tournament_session_mutation(session, sess["id"])
+        reject_tournament_session_mutation(sess)
         if sess.get("league_id") is not None:
             await require_session_collaborator(session, sess, current_user)
         await data_service.add_session_participant(
@@ -896,7 +922,7 @@ async def invite_to_session(
         await require_session_collaborator(session, sess, current_user)
         if sess.get("status") != "ACTIVE":
             raise HTTPException(status_code=400, detail="Can only invite to an active session")
-        await reject_tournament_session_mutation(session, session_id)
+        reject_tournament_session_mutation(sess)
         player = await data_service.get_player_by_user_id(session, current_user["id"])
         if not player:
             raise HTTPException(status_code=400, detail="Player profile not found")
@@ -935,7 +961,7 @@ async def invite_to_session_batch(
         await require_session_collaborator(session, sess, current_user)
         if sess.get("status") != "ACTIVE":
             raise HTTPException(status_code=400, detail="Can only invite to an active session")
-        await reject_tournament_session_mutation(session, session_id)
+        reject_tournament_session_mutation(sess)
         player = await data_service.get_player_by_user_id(session, current_user["id"])
         if not player:
             raise HTTPException(status_code=400, detail="Player profile not found")
@@ -1093,7 +1119,7 @@ async def update_session(
                 raise _session_not_found(session_id)
             await require_session_collaborator(session, current_session, current_user)
 
-            await reject_tournament_session_mutation(session, session_id)
+            reject_tournament_session_mutation(current_session)
 
             player_id = None
             if current_user:
@@ -1206,7 +1232,7 @@ async def update_session(
         else:
             await require_session_collaborator(session, current_session, current_user)
 
-        await reject_tournament_session_mutation(session, session_id)
+        reject_tournament_session_mutation(current_session)
 
         result = await data_service.update_session(
             session,
@@ -1256,7 +1282,7 @@ async def delete_session(
 
         await require_session_manager(session, session_obj, current_user)
 
-        await reject_tournament_session_mutation(session, session_id)
+        reject_tournament_session_mutation(session_obj)
 
         delete_result = await data_service.delete_session(session, session_id)
 

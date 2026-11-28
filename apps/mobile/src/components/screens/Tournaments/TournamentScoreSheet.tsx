@@ -110,6 +110,10 @@ function MatchContent({ event, fixture, onClose, userId, gameNumber, onSelectGam
         <TournamentLiveControls keeper={keeper} fixture={fixture} mayWrite={mayWrite} first={first} second={second} rules={rules} gameNumber={gameNumber} onSaved={onSaved} />
         {(mayCorrect || (mayWrite && (!live?.active || keeper.hasControl))) && <View className="mt-3"><Button title={mayCorrect ? 'Edit score' : 'Enter score'}
           testID="tournament-enter-score" variant="outline" disabled={keeper.working || Boolean(live?.active && !keeper.hasControl)} onPress={() => setEditing(true)} /></View>}
+        {mayWrite && event.viewer_is_director && live?.active && !keeper.hasControl && <View className="mt-3">
+          <Button title={grouped ? 'Forfeit remaining games' : 'Record a forfeit'} variant="outline"
+            testID="tournament-open-forfeit" disabled={keeper.working} onPress={() => setEditing(true)} />
+        </View>}
         {!open && game.status === 'SCHEDULED' && <AppText className="mt-4 text-[13px] text-muted">
           {event.state === 'READY' ? 'Scores open when the organizer starts the tournament.' : event.state === 'CANCELLED' ? 'This tournament has been cancelled. No matches will be played.' : 'This stage is not accepting scores.'}
         </AppText>}

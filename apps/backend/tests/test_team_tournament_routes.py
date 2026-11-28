@@ -13,7 +13,7 @@ from backend.api.auth_dependencies import (
 )
 from backend.api.main import app
 from backend.database.db import get_db_session
-from backend.database.models import Player, User, TeamTournament
+from backend.database.models import FeatureFlag, Player, User, TeamTournament
 from backend.api.routes.team_tournaments import get_tournament_viewer
 from backend.models.schemas.team_tournaments import TeamTournamentCreate
 from backend.services import auth_service
@@ -42,6 +42,17 @@ async def _player(db_session, number: int) -> tuple[int, int]:
 @pytest.mark.asyncio
 async def test_create_play_advance_and_complete_through_http_for_each_persona(db_session):
     identities = [await _player(db_session, index) for index in range(10)]
+    db_session.add(
+        FeatureFlag(
+            key="tournaments",
+            description="Test release",
+            enabled=True,
+            rollout_percent=100,
+            user_ids=[],
+            platforms=["web"],
+            revision=1,
+        )
+    )
     await db_session.commit()
     actor: dict | None = {"id": identities[0][0], "player_id": identities[0][1]}
 

@@ -6,7 +6,7 @@ from datetime import date
 
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +27,7 @@ from backend.services.stats.my_stats_matchups_service import (
     get_partner_matchup_history,
     get_partner_matchups,
 )
+from backend.services.tournaments.access import can_view_tournament
 from backend.api.auth_dependencies import get_current_user, require_verified_player
 from backend.models.schemas.stats import (
     MyStatsMatchupCursor,
@@ -264,14 +265,22 @@ async def get_my_stats(
 )
 async def get_my_partner_matchups(
     partner_id: int,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(require_verified_player),
     session: AsyncSession = Depends(get_db_session),
     league_id: Optional[int] = Query(default=None, gt=0),
     days: Optional[int] = Query(default=None, ge=1, le=3650),
 ):
     """Break down the authenticated player's games with a partner."""
+    response.headers["Cache-Control"] = "private, no-store"
     return await get_partner_matchups(
-        session, current_user["player_id"], partner_id, league_id=league_id, days=days
+        session,
+        current_user["player_id"],
+        partner_id,
+        league_id=league_id,
+        days=days,
+        include_tournaments=await can_view_tournament(session, request, current_user),
     )
 
 
@@ -281,6 +290,8 @@ async def get_my_partner_matchups(
 )
 async def get_my_partner_matchup_games(
     partner_id: int,
+    request: Request,
+    response: Response,
     current_user: dict = Depends(require_verified_player),
     session: AsyncSession = Depends(get_db_session),
     opponent_id: int = Query(ge=0),
@@ -302,6 +313,7 @@ async def get_my_partner_matchup_games(
         if before_id is not None
         else None
     )
+    response.headers["Cache-Control"] = "private, no-store"
     return await get_partner_matchup_history(
         session,
         current_user["player_id"],
@@ -312,6 +324,7 @@ async def get_my_partner_matchup_games(
         days=days,
         before=before,
         limit=limit,
+        include_tournaments=await can_view_tournament(session, request, current_user),
     )
 
 
@@ -669,6 +682,8 @@ async def cancel_account_deletion(
 
 @router.get("/api/users/me/games", response_model=dict)
 async def get_my_games(
+    request: Request,
+    response: Response,
     current_user: dict = Depends(require_verified_player),
     session: AsyncSession = Depends(get_db_session),
     league_id: Optional[int] = Query(default=None, description="Filter by league ID"),
@@ -694,6 +709,7 @@ async def get_my_games(
             result_filter=result,
             limit=limit,
             offset=offset,
+            include_tournaments=await can_view_tournament(session, request, current_user),
         )
     except Exception as e:
         logger.error(f"Error fetching games for player {player_id}: {e}")
@@ -703,6 +719,7 @@ async def get_my_games(
         raise HTTPException(status_code=404, detail="Player not found.")
 
     games, total = result_data
+    response.headers["Cache-Control"] = "private, no-store"
     return {"games": games, "total": total}
 
 

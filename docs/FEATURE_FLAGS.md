@@ -36,11 +36,16 @@ Migration `081` seeds two flags enabled at 100% to preserve existing web behavio
 | `kob_tournament_creation` | Gates creation of new KOB events. Disable this to pause new events while allowing existing events to continue. |
 
 The separate `tournaments` flag controls fixed-partner tournament access on
-mobile, web, and the API, including shared links and live updates. The initial
-pilot uses 0% rollout and targets only the account linked to player 1. If there
-is no linked account, the seed leaves the pilot disabled. Existing flag settings
-are preserved. Native KOB management remains unavailable. Existing mobile binaries without flag integration cannot change their
-UI, though backend gates still apply to API requests.
+mobile, web, and the API, including shared links, live updates, and match history
+and session reads that would expose pilot results. The initial pilot uses 0%
+rollout and targets only the account linked to player 1. If there is no linked
+account, the seed leaves the pilot disabled. Existing flag settings are preserved.
+Eligible viewers can see recorded tournament results in their usual game history.
+On completion, ranked games still contribute to aggregate rankings and player
+statistics, and recorded games count toward court leaderboard totals.
+System-admin match exports retain access for operations and support.
+Native KOB management remains unavailable. Backend gates apply to API requests
+from existing mobile binaries without flag integration.
 
 Turning off `kob_tournaments` also blocks public tournament links and operations
 on existing events. Prefer disabling creation when existing events can safely

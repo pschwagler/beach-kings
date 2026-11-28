@@ -96,10 +96,48 @@ async def test_live_http_contract_and_anonymous_read_permissions(db_session, mon
             assert live_fixture["scoring_rules"]["kind"] == "single_set"
             assert live_fixture["scheduled_end_at"]
             assert points.json()["updated_at"] >= control["tournament"]["updated_at"]
+            outsider = next(
+                team
+                for team in points.json()["teams"]
+                if team["id"]
+                not in (fixture["team1_id"], fixture["team2_id"], fixture["referee_team_id"])
+            )["players"][0]
+            actor = {"id": 2, "player_id": outsider["id"]}
+            denied = await client.post(f"{path}/takeover", json={"device_id": "outside-device"})
+            assert denied.status_code == 403, denied.text
+            actor = {"id": 1, "player_id": players[0]}
+            for stale_version in (
+                {"generation": control["generation"], "revision": control["revision"]},
+                {"generation": 0, "revision": live_fixture["live_score"]["revision"]},
+            ):
+                stale = await client.post(
+                    f"{path}/takeover",
+                    json={"device_id": "review-device", "expected_score_version": stale_version},
+                )
+                assert stale.status_code == 409, stale.text
+            reviewed = await client.post(
+                f"{path}/takeover",
+                json={
+                    "device_id": "review-device",
+                    "expected_score_version": {
+                        "generation": control["generation"],
+                        "revision": live_fixture["live_score"]["revision"],
+                    },
+                },
+            )
+            assert reviewed.status_code == 200, reviewed.text
+            assert reviewed.json()["generation"] == control["generation"] + 1
+            taken_over = next(
+                row
+                for row in reviewed.json()["tournament"]["fixtures"]
+                if row["id"] == fixture["id"]
+            )["live_score"]
+            assert (taken_over["team1_score"], taken_over["team2_score"]) == (8, 6)
             actor = None
             public = await client.get(prefix)
             assert public.status_code == 200
             assert control["controller_token"] not in public.text
+            assert reviewed.json()["controller_token"] not in public.text
             assert "controller_hash" not in public.text
             assert (
                 await client.post(f"{path}/takeover", json={"device_id": "anonymous-device"})
@@ -128,7 +166,7 @@ async def test_anonymous_websocket_receives_points_without_redis_or_private_cont
     monkeypatch.setattr(tournament_operations, "get_redis_client", no_redis)
     app.dependency_overrides[get_db_session] = database
     try:
-        with TestClient(app).websocket_connect(f"/api/tournaments/{event.id}/live") as socket:
+        with TestClient(app).websocket_connect(f"/api/ws/tournaments/{event.id}") as socket:
             socket.send_json({"type": "auth", "token": None})
             initial = socket.receive_json()
             assert initial["type"] == "tournament_live"
@@ -173,7 +211,7 @@ async def test_spectator_follows_second_game_without_changing_first_game(db_sess
     try:
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as scorer:
             path = f"{prefix}/fixtures/{fixture_id}/live"
-            with TestClient(app).websocket_connect(f"{prefix}/live") as spectator:
+            with TestClient(app).websocket_connect(f"/api/ws/tournaments/{event.id}") as spectator:
                 spectator.send_json({"type": "auth", "token": None})
 
                 def read_fixture():

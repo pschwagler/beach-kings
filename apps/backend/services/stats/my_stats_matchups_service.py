@@ -22,6 +22,7 @@ from backend.services.players.player_lifecycle import historical_id, historical_
 from backend.services.stats.my_stats_dates import session_day_key
 from backend.services.stats.my_stats_service import _SUBMITTED_STATUSES, _days_to_cutoff
 from backend.services.stats.stats_calc_data import stat_eligible_match_conditions
+from backend.services.tournaments.visibility import tournament_for_session
 
 
 @dataclass
@@ -57,7 +58,11 @@ def _player(player_id: int, name: str | None, deleted_at: object | None) -> MySt
 
 
 def _shared_games(
-    player_id: int, partner_id: int, league_id: int | None, days: int | None
+    player_id: int,
+    partner_id: int,
+    league_id: int | None,
+    days: int | None,
+    include_tournaments: bool,
 ) -> Subquery:
     team1 = (Match.team1_player1_id, Match.team1_player2_id)
     team2 = (Match.team2_player1_id, Match.team2_player2_id)
@@ -103,6 +108,8 @@ def _shared_games(
     )
     if league_id is not None:
         query = query.where(Session.league_id == league_id)
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
     return query.subquery()
 
 
@@ -173,13 +180,14 @@ async def get_partner_matchups(
     *,
     league_id: int | None = None,
     days: int | None = None,
+    include_tournaments: bool = False,
 ) -> MyStatsPartnerMatchups | None:
     """Return the viewer's shared record and two rollups of the same games."""
     partner = await _active_partner(session, player_id, partner_id)
     if partner is None:
         return None
 
-    games = _shared_games(player_id, partner_id, league_id, days).c
+    games = _shared_games(player_id, partner_id, league_id, days, include_tournaments).c
     counts = (
         select(
             games.first_id,
@@ -230,13 +238,16 @@ async def get_partner_matchup_history(
     days: int | None = None,
     before: MyStatsMatchupCursor | None = None,
     limit: int = 30,
+    include_tournaments: bool = False,
 ) -> MyStatsMatchupHistory | None:
     """Read the same games as the matchup record, in descending date and ID order."""
     partner = await _active_partner(session, player_id, partner_id)
     if partner is None:
         return None
 
-    labeled = _with_opponents(_shared_games(player_id, partner_id, league_id, days)).subquery()
+    labeled = _with_opponents(
+        _shared_games(player_id, partner_id, league_id, days, include_tournaments)
+    ).subquery()
     first, second = labeled.c.first_visible_id, labeled.c.second_visible_id
     if second_opponent_id is None:
         matches_opponent = or_(first == opponent_id, second == opponent_id)

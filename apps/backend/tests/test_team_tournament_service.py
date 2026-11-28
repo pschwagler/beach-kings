@@ -11,16 +11,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.database.models import (
     Match,
     Player,
+    PlayerInvite,
     Session,
     SessionStatus,
     User,
     TeamTournament,
     EloHistory,
     PlayerGlobalStats,
+    StatsCalculationJob,
+    StatsCalculationJobStatus,
     Court,
     Location,
 )
 from backend.models.schemas.team_tournaments import TeamTournamentCreate
+from backend.services import placeholder_service
 from backend.services.tournaments import service
 from backend.services.tournaments import ranking
 from backend.services.games.session_cleanup_service import SessionCleanupService
@@ -57,6 +61,110 @@ def _payload(players: list[int], courts: int = 3) -> TeamTournamentCreate:
             "pool_score_cap": 23,
         }
     )
+
+
+@pytest.mark.asyncio
+async def test_claiming_tournament_guest_updates_roster_and_canonical_game(db_session):
+    players = await _players(db_session, 9)
+    director, claimant = players[:2]
+    payload = _payload(players).model_dump()
+    payload["teams"][0]["player1"] = {"guest_name": "Guest Player"}
+    event = await service.create_tournament(
+        db_session, director, TeamTournamentCreate.model_validate(payload)
+    )
+    team = next(row for row in event.teams if row.seed == 1)
+    team_id, guest_id = team.id, team.player1_id
+    event = await service.start_tournament(db_session, event.id, director)
+    fixture = next(row for row in event.fixtures if team_id in (row.team1_id, row.team2_id))
+    winning_scores = (21, 15) if fixture.team1_id == team_id else (15, 21)
+    event = await service.score_fixture(
+        db_session, event.id, fixture.id, director, *winning_scores
+    )
+    fixture = next(row for row in event.fixtures if row.id == fixture.id)
+    match_id = fixture.games[0].result_match_id
+    assert not (await db_session.get(Match, match_id)).is_ranked
+
+    seed_for_team = {row.id: row.seed for row in event.teams}
+    for pending in (row for row in event.fixtures if row.status == "SCHEDULED"):
+        winner_id = min((pending.team1_id, pending.team2_id), key=seed_for_team.__getitem__)
+        event = await service.forfeit_fixture(
+            db_session, event.id, pending.id, director, winner_id, "Opponent absent"
+        )
+    event = await service.advance_tournament(db_session, event.id, director)
+    final = next(row for row in event.fixtures if row.phase == "FINAL")
+    event = await service.forfeit_fixture(
+        db_session, event.id, final.id, director, final.team1_id, "Opponent absent"
+    )
+    event = await service.complete_tournament(db_session, event.id, director)
+    job_id = service.serialize_tournament(event)["stats_jobs"]["global_job_id"]
+    running_job = await db_session.get(StatsCalculationJob, job_id)
+    running_job.status = StatsCalculationJobStatus.RUNNING
+    assert (await calculate_global_stats_async(db_session))["match_count"] == 1
+    assert await db_session.get(PlayerGlobalStats, guest_id) is not None
+    assert await db_session.scalar(select(func.count()).select_from(EloHistory)) == 0
+
+    invite = await db_session.scalar(
+        select(PlayerInvite).where(PlayerInvite.player_id == guest_id)
+    )
+    claimant_user_id = (await db_session.get(Player, claimant)).user_id
+    previous_version = event.updated_at
+
+    result = await placeholder_service.claim_invite(
+        db_session, invite.invite_token, claimant_user_id
+    )
+
+    assert result.player_id == claimant
+    claimed = await service.load_tournament(db_session, event.id)
+    assert claimed.updated_at > previous_version
+    assert next(row for row in claimed.teams if row.id == team_id).player1_id == claimant
+    assert service.serialize_tournament(claimed, claimant)["viewer_team_id"] == team_id
+    match = await db_session.get(Match, match_id)
+    assert match.is_ranked
+    assert claimant in (match.team1_player1_id, match.team2_player1_id)
+    assert await db_session.get(Player, guest_id) is None
+    jobs = await db_session.scalars(select(StatsCalculationJob).order_by(StatsCalculationJob.id))
+    assert [job.status for job in jobs] == [
+        StatsCalculationJobStatus.RUNNING,
+        StatsCalculationJobStatus.PENDING,
+    ]
+    await calculate_global_stats_async(db_session)
+    assert await db_session.scalar(select(func.count()).select_from(EloHistory)) == 4
+
+
+@pytest.mark.asyncio
+async def test_claim_rejects_guest_duplicate_in_other_pool_before_results(db_session):
+    players = await _players(db_session, 13)
+    payload = _payload(players).model_dump()
+    payload["teams"][1]["player2"] = {"guest_name": "Guest Player"}
+    event = await service.create_tournament(
+        db_session, players[0], TeamTournamentCreate.model_validate(payload)
+    )
+    claimant_team = next(row for row in event.teams if row.seed == 1)
+    guest_team = next(row for row in event.teams if row.seed == 2)
+    assert claimant_team.pool_number != guest_team.pool_number
+    invite = await db_session.scalar(
+        select(PlayerInvite).where(PlayerInvite.player_id == guest_team.player2_id)
+    )
+    claimant_user_id = (await db_session.get(Player, claimant_team.player1_id)).user_id
+
+    with pytest.raises(placeholder_service.MergeConflictError, match="tournament"):
+        await placeholder_service.claim_invite(db_session, invite.invite_token, claimant_user_id)
+
+
+@pytest.mark.asyncio
+async def test_rostered_guest_deletion_reports_conflict(db_session):
+    players = await _players(db_session, 9)
+    payload = _payload(players).model_dump()
+    payload["teams"][0]["player1"] = {"guest_name": "Guest Player"}
+    event = await service.create_tournament(
+        db_session, players[0], TeamTournamentCreate.model_validate(payload)
+    )
+    guest_id = next(row for row in event.teams if row.seed == 1).player1_id
+
+    with pytest.raises(placeholder_service.PlaceholderTournamentConflictError, match="roster"):
+        await placeholder_service.delete_placeholder(db_session, guest_id, players[0])
+
+    assert (await db_session.get(Player, guest_id)).is_placeholder
 
 
 @pytest.mark.asyncio
@@ -234,6 +342,26 @@ async def test_ready_setup_can_be_corrected_without_duplicate_event_or_games(db_
     await service.start_tournament(db_session, event_id, players[0])
     with pytest.raises(service.TournamentConflict, match="before"):
         await service.update_tournament(db_session, event_id, players[0], replacement)
+
+
+@pytest.mark.asyncio
+async def test_setup_rebuild_always_advances_snapshot_version(db_session):
+    players = await _players(db_session, 9)
+    payload = _payload(players)
+    event = await service.create_tournament(db_session, players[0], payload)
+    event.updated_at = utcnow() + timedelta(minutes=1)
+    await db_session.commit()
+    previous_version = event.updated_at
+    previous_fixture_ids = {row.id for row in event.fixtures}
+
+    event = await service.update_tournament(db_session, event.id, players[0], payload)
+    assert event.updated_at > previous_version
+    assert previous_fixture_ids.isdisjoint(row.id for row in event.fixtures)
+
+    previous_version = event.updated_at
+    payload.name = "Updated beach tournament"
+    event = await service.update_tournament(db_session, event.id, players[0], payload)
+    assert event.updated_at > previous_version
 
 
 @pytest.mark.asyncio

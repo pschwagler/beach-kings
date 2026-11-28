@@ -2,17 +2,23 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { onlineManager, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
-import type { TeamTournament, TeamTournamentFixture, TournamentGameNumber, TournamentLiveWriteInput } from '@beach-kings/shared';
+import type { TeamTournament, TeamTournamentFixture, TournamentGameNumber, TournamentLiveScore, TournamentLiveWriteInput } from '@beach-kings/shared';
 import {
   useTournamentLiveClaim, useTournamentLiveTakeover, useTournamentLivePoints,
   useTournamentLiveRelease, useTournamentLiveFinish,
 } from './mutations';
 import { tournamentQueries } from './queries';
 import { fixtureGame } from './fixtureGames';
+import { isFixtureOpen } from './presentation';
 import { readScoreDraft, scoreDraftKey, tournamentError, writeScoreDraft, type TournamentScoreDraft } from './liveDraft';
 
 const subscribeOnline = (listener: () => void) => onlineManager.subscribe(listener);
 const onlineSnapshot = () => onlineManager.isOnline();
+
+interface ScoreDraftReview {
+  local: TournamentScoreDraft;
+  synced: TournamentLiveScore | null;
+}
 
 async function scoringDeviceId(): Promise<string> {
   const key = 'tournament-scoring-device';
@@ -98,7 +104,9 @@ export function useTournamentScorekeeper(userId: number, event: TeamTournament, 
 
   const fetchSnapshot = async () => {
     if (!onlineManager.isOnline()) throw new Error('Reconnect before reviewing or submitting scores.');
-    return client.fetchQuery({ ...tournamentQueries.detail(userId, event.id), staleTime: 0 });
+    const options = tournamentQueries.detail(userId, event.id);
+    const snapshot = await client.fetchQuery({ ...options, staleTime: 0 });
+    return client.getQueryData(options.queryKey) ?? snapshot;
   };
 
   const writeInput = (current: TournamentScoreDraft): TournamentLiveWriteInput => ({
@@ -180,23 +188,46 @@ export function useTournamentScorekeeper(userId: number, event: TeamTournament, 
     finally { if (alive.current) setWorking(false); }
   };
 
-  const applyLocalScore = async () => {
-    const local = draftRef.current;
-    if (!local || sending.current) return;
+  const reviewLocalScore = async (): Promise<ScoreDraftReview | null> => {
+    if (!alive.current || !draftRef.current?.dirty || sending.current) return null;
     setWorking(true);
     setMessage(null);
     try {
       const currentEvent = await fetchSnapshot();
-      if (!alive.current) return;
-      const current = snapshotGame(currentEvent);
-      if (!current || current.status !== 'SCHEDULED' || ['READY', 'CANCELLED', 'COMPLETE'].includes(currentEvent.state)) {
+      const local = draftRef.current;
+      if (!alive.current || !local?.dirty) return null;
+      const row = currentEvent.fixtures.find((item) => item.id === fixture.id);
+      const current = row && fixtureGame(row, gameNumber);
+      if (!row || current?.status !== 'SCHEDULED' || !isFixtureOpen(currentEvent, row)) {
         throw new Error('This game is closed. Use the synced score to discard the local draft.');
       }
+      return { local, synced: current.live_score ?? null };
+    } catch (error) {
+      if (alive.current) setMessage(tournamentError(error));
+      return null;
+    } finally { if (alive.current) setWorking(false); }
+  };
+
+  const applyLocalScore = async ({ local, synced }: ScoreDraftReview) => {
+    if (!alive.current || sending.current) return;
+    if (draftRef.current !== local) {
+      setMessage('Your local draft changed. Review the scores again.');
+      return;
+    }
+    setWorking(true);
+    setMessage(null);
+    try {
       let token = local.controller_token;
       let generation = local.generation;
-      let revision = current.live_score?.revision ?? 0;
-      if (!current.live_score?.active || current.live_score.generation !== generation) {
-        const result = await takeover.mutateAsync({ id: event.id, fixtureId: fixture.id, input: { ...gameInput, device_id: await scoringDeviceId() } });
+      let revision = synced?.revision ?? 0;
+      if (!synced?.active || synced.generation !== generation) {
+        const device_id = await scoringDeviceId();
+        if (!alive.current) return;
+        const result = await takeover.mutateAsync({ id: event.id, fixtureId: fixture.id, input: {
+          ...gameInput,
+          device_id,
+          expected_score_version: { generation: synced?.generation ?? 0, revision },
+        } });
         if (!alive.current) return;
         token = result.controller_token;
         generation = result.generation;
@@ -205,6 +236,7 @@ export function useTournamentScorekeeper(userId: number, event: TeamTournament, 
       remember({ ...local, controller_token: token, generation, revision, dirty: true });
       reviewRequired.current = false;
       if (await flush()) { setNeedsReview(false); setMessage(null); }
+      else reviewRequired.current = true;
     } catch (error) { if (alive.current) setMessage(tournamentError(error)); }
     finally { if (alive.current) setWorking(false); }
   };
@@ -248,5 +280,5 @@ export function useTournamentScorekeeper(userId: number, event: TeamTournament, 
   const hasControl = Boolean(draft && game.live_score?.active && draft.generation === game.live_score.generation);
   const lostControl = Boolean(draft && !hasControl);
   return { draft, loaded, online, working, syncing: points.isPending, needsReview: needsReview || (lostControl && Boolean(draft?.dirty)),
-    hasControl, message, takeControl, adjust, finishGame, releaseControl, useSyncedScore, applyLocalScore };
+    hasControl, message, takeControl, adjust, finishGame, releaseControl, useSyncedScore, reviewLocalScore, applyLocalScore };
 }

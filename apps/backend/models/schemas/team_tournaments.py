@@ -56,9 +56,15 @@ class TournamentRefereeInput(BaseModel):
     referee_team_id: int = Field(gt=0)
 
 
+class TournamentLiveScoreVersion(BaseModel):
+    generation: int = Field(ge=0)
+    revision: int = Field(ge=0)
+
+
 class TournamentLiveClaim(BaseModel):
     game_number: Literal[1, 2] = 1
     device_id: str = Field(min_length=8, max_length=120)
+    expected_score_version: TournamentLiveScoreVersion | None = None
 
 
 class TournamentLiveWrite(BaseModel):

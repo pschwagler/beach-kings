@@ -19,7 +19,7 @@ from backend.models.schemas.team_tournaments import (
 )
 from backend.services.platform.redis_service import get_redis_client
 from backend.services.tournaments import live, operations, planning, service
-from backend.services.tournaments.access import authenticate_stream, stream_allowed
+from backend.services.tournaments.access import read_stream_credentials, stream_allowed
 
 try:
     from redis.exceptions import RedisError
@@ -30,6 +30,7 @@ except ImportError:
 
 
 router = APIRouter()
+live_router = APIRouter()
 logger = logging.getLogger(__name__)
 VerifiedPlayer = Annotated[dict, Depends(require_verified_player)]
 Database = Annotated[AsyncSession, Depends(get_db_session)]
@@ -133,9 +134,8 @@ async def claim(
         tournament_id,
         fixture_id,
         user["player_id"],
-        payload.device_id,
-        False,
-        payload.game_number,
+        payload,
+        takeover=False,
     )
 
 
@@ -152,22 +152,23 @@ async def takeover(
         tournament_id,
         fixture_id,
         user["player_id"],
-        payload.device_id,
-        True,
-        payload.game_number,
+        payload,
+        takeover=True,
     )
 
 
-async def _claim(db, tournament_id, fixture_id, actor_id, device_id, takeover, game_number):
+async def _claim(db, tournament_id, fixture_id, actor_id, payload, *, takeover):
+    expected = payload.expected_score_version
     try:
         result = await live.claim(
             db,
             tournament_id,
             fixture_id,
             actor_id,
-            device_id,
+            payload.device_id,
             takeover=takeover,
-            game_number=game_number,
+            game_number=payload.game_number,
+            expected_score_version=(expected.generation, expected.revision) if expected else None,
         )
     except (LookupError, PermissionError, ValueError) as error:
         raise _error(error) from error
@@ -192,17 +193,18 @@ async def live_write(
     )
 
 
-@router.websocket("/{tournament_id}/live")
+@live_router.websocket("/api/ws/tournaments/{tournament_id}")
 async def live_stream(websocket: WebSocket, tournament_id: int, db: Database):
     """Same read-only visibility as tournament detail; never transmits controller tokens."""
     await websocket.accept()
     try:
-        credentials = await authenticate_stream(websocket, db)
-        if not await stream_allowed(websocket, db, credentials):
-            await websocket.close(code=1008, reason="Feature unavailable")
-            return
-    except (HTTPException, ValueError, asyncio.TimeoutError, WebSocketDisconnect):
+        credentials = await read_stream_credentials(websocket)
+    except WebSocketDisconnect:
+        return
+    except (HTTPException, ValueError, asyncio.TimeoutError):
         await websocket.close(code=1008, reason="Feature unavailable")
+        return
+    if not await _authorize_stream(websocket, db, credentials):
         return
     try:
         event = await service.load_tournament(db, tournament_id)
@@ -246,10 +248,9 @@ async def live_stream(websocket: WebSocket, tournament_id: int, db: Database):
                 message = receive_task.result()
                 if message == "ping":
                     await websocket.send_text("pong")
-            event = await service.load_tournament(db, tournament_id)
-            if not await stream_allowed(websocket, db, credentials):
-                await websocket.close(code=1008, reason="Feature unavailable")
+            if not await _authorize_stream(websocket, db, credentials):
                 break
+            event = await service.load_tournament(db, tournament_id)
             if event.updated_at != last_version:
                 last_version = event.updated_at
                 await websocket.send_json(
@@ -261,3 +262,15 @@ async def live_stream(websocket: WebSocket, tournament_id: int, db: Database):
     finally:
         if pubsub:
             await pubsub.aclose()
+
+
+async def _authorize_stream(websocket, db, credentials) -> bool:
+    try:
+        if await stream_allowed(websocket, db, credentials):
+            return True
+    except HTTPException as error:
+        if error.status_code == 401:
+            await websocket.close(code=4401, reason="Authentication expired")
+            return False
+    await websocket.close(code=1008, reason="Feature unavailable")
+    return False

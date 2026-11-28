@@ -12,7 +12,7 @@ export async function publicTournamentSocketUrl(id: number): Promise<string> {
       }
     } catch { /* HTTP polling remains available when streaming cannot connect. */ }
   }
-  const url = new URL(`/api/tournaments/${id}/live`, origin);
+  const url = new URL(`/api/ws/tournaments/${id}`, origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return url.toString();
 }

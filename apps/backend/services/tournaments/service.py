@@ -255,6 +255,8 @@ async def _save_setup(
     if existing is not None:
         for key, value in event_fields.items():
             setattr(event, key, value)
+        # Saving setup replaces the roster and fixtures even when event fields match.
+        _touch(event)
     session.add(event)
     await session.flush()
     pools = assign_pools(list(range(1, len(payload.teams) + 1)))

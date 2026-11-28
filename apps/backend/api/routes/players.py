@@ -39,6 +39,11 @@ from backend.models.schemas import (
     MatchesQueryRequest,
     SuccessResponse,
 )
+from backend.services.tournaments.access import (
+    can_view_tournament,
+    require_tournament_session_access,
+)
+from backend.services.tournaments.visibility import tournament_for_session
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -116,6 +121,9 @@ async def search_players(
     ``is_guest``; the caller themselves and system rows are excluded.
     """
     try:
+        if session_id is not None:
+            tournament_id = await session.scalar(tournament_for_session(session_id))
+            await require_tournament_session_access(session, request, current_user, tournament_id)
         caller = await data_service.get_player_by_user_id(session, current_user["id"])
         caller_player_id = caller["id"] if caller else None
         items = await data_service.search_players_with_relevance(
@@ -127,6 +135,8 @@ async def search_players(
             limit=limit,
         )
         return {"items": items}
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Error searching players: %s", e, exc_info=True)
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -239,6 +249,8 @@ async def delete_placeholder_player(
         return result
     except HTTPException:
         raise
+    except placeholder_service.PlaceholderTournamentConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError:
         raise HTTPException(status_code=404, detail="Placeholder player not found")
     except PermissionError:
@@ -401,6 +413,8 @@ async def create_player(
 @router.get("/api/players/{player_id}/matches", response_model=List[Any])
 async def get_player_match_history(
     player_id: int,
+    request: Request,
+    response: Response,
     user: dict = Depends(require_verified_player),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -416,12 +430,17 @@ async def get_player_match_history(
     try:
         if user["player_id"] != player_id:
             raise HTTPException(status_code=403, detail="Not authorized")
-        match_history = await data_service.get_player_match_history_by_id(session, player_id)
+        match_history = await data_service.get_player_match_history_by_id(
+            session,
+            player_id,
+            include_tournaments=await can_view_tournament(session, request, user),
+        )
 
         if match_history is None:
             raise HTTPException(status_code=404, detail=f"Player with ID {player_id} not found.")
 
         # Return empty array if player exists but has no matches
+        response.headers["Cache-Control"] = "private, no-store"
         return match_history
     except HTTPException:
         raise

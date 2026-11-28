@@ -65,12 +65,15 @@ EMPTY_GAMES_RESPONSE = {"games": [], "total": 0}
 
 
 @pytest.fixture(autouse=True)
-def _override_auth():
+def _override_auth(monkeypatch):
     """Override require_verified_player for all tests in this module."""
 
     async def _fake():
         return FAKE_USER_WITH_PLAYER
 
+    monkeypatch.setattr(
+        "backend.api.routes.users.can_view_tournament", AsyncMock(return_value=False)
+    )
     app.dependency_overrides[require_verified_player] = _fake
     yield
     app.dependency_overrides.pop(require_verified_player, None)

@@ -92,7 +92,9 @@ export default function TournamentResultEntry({ event, fixture, gameNumber, onSa
       returnKeyType="done" onSubmitEditing={() => { Keyboard.dismiss(); onKeyboardFocusChange?.(false); }}
       placeholderTextColor={palette.textTertiary} className="min-h-[52px] rounded-xl border border-divider bg-surface px-4 text-[14px] text-default" />;
 
+  const otherScorekeeper = game.live_score?.active && !ownsLive && !correction;
   return <View className="mt-4 gap-3">
+    {!otherScorekeeper && <>
     <AppText className="font-semibold text-default">{correction ? 'Correct final score' : 'Enter final score'}</AppText>
     <TournamentMatchBoard event={event} fixture={fixture} first={first} second={second} activeTeam={active}
       onScorePress={(team) => { Keyboard.dismiss(); onKeyboardFocusChange?.(false); setActive(team); replaceDigit.current = true; }} />
@@ -113,11 +115,10 @@ export default function TournamentResultEntry({ event, fixture, gameNumber, onSa
       <AppText className="text-[13px] font-semibold text-default">Reason for correction (required)</AppText>
       {reasonInput}
     </View>}
-    {message && <AppText accessibilityRole="alert" className="text-[13px] text-danger">{message}</AppText>}
     <Button title={correction ? 'Save correction' : 'Save final score'} testID="tournament-score-save"
       onPress={submitScore}
       disabled={!completed || busy || (correction && reason.trim().length < 3)} loading={busy} variant="secondary" />
-    <Button title="Back to match" variant="outline" onPress={onCancel} disabled={busy} />
+    </>}
     {event.viewer_is_director && game.status === 'SCHEDULED' && <View className="mt-4 rounded-xl border border-divider p-3">
       <AppText className="font-semibold text-default">{grouped ? 'Forfeit remaining games' : 'No-show / forfeit'}</AppText>
       <AppText className="my-2 text-[13px] text-muted">Enter a reason, then choose the winning team.</AppText>
@@ -128,5 +129,7 @@ export default function TournamentResultEntry({ event, fixture, gameNumber, onSa
           <AppText className="text-[13px] font-semibold text-brand-teal">{team.label} wins by forfeit</AppText>
         </Pressable>)}
     </View>}
+    {message && <AppText accessibilityRole="alert" className="text-[13px] text-danger">{message}</AppText>}
+    <Button title="Back to match" variant="outline" onPress={onCancel} disabled={busy} />
   </View>;
 }

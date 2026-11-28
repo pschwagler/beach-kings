@@ -46,6 +46,7 @@ from backend.utils.constants import INITIAL_ELO
 from backend.services.leagues.league_data import is_league_member
 from backend.services.players.player_data import generate_player_initials
 from backend.services.players.player_lifecycle import historical_id, historical_name
+from backend.services.tournaments.visibility import tournament_for_session
 
 logger = logging.getLogger(__name__)
 
@@ -1564,7 +1565,7 @@ async def export_matches_to_csv(session: AsyncSession) -> str:
 
 
 async def get_player_match_history_by_id(
-    session: AsyncSession, player_id: int
+    session: AsyncSession, player_id: int, *, include_tournaments: bool = False
 ) -> Optional[List[Dict]]:
     """
     Get match history for a specific player by ID.
@@ -1642,6 +1643,8 @@ async def get_player_match_history_by_id(
         .order_by(Match.id.desc())
     )
 
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
     result = await session.execute(query)
     rows = result.all()
 

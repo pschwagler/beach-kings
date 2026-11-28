@@ -51,3 +51,16 @@ it('clears a revoked stream immediately and ignores its outstanding HTTP snapsho
   expect(result.current.event).toBeNull();
   expect(result.current.error).toBe('Tournament access is unavailable.');
 });
+
+it('allows HTTP credential renewal to finish when the stream token expires', async () => {
+  vi.stubGlobal('WebSocket', TestSocket);
+  const event = tournamentFixture();
+  let finish!: (value: typeof event) => void;
+  vi.mocked(getPublicTeamTournament).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const { result } = renderHook(() => usePublicTeamTournament(event.id));
+  await act(async () => { await Promise.resolve(); });
+  act(() => { TestSocket.current.onclose?.(new CloseEvent('close', {code:4401})); });
+  await act(async () => { finish(event); });
+  expect(result.current.event).toEqual(event);
+  expect(result.current.error).toBeNull();
+});

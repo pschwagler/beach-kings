@@ -24,10 +24,15 @@ export default function TournamentLiveControls({ keeper, fixture, mayWrite, firs
     'This device will control the score. The previous scorer may have unsynced points; compare scores before continuing.', [
       { text: 'Cancel', style: 'cancel' }, { text: 'Take over', onPress: () => { void keeper.takeControl(true); } },
     ]);
-  const reviewLocal = () => Alert.alert('Apply this local score?',
-    `Your draft is ${draft?.team1_score}–${draft?.team2_score}. The synced score is ${live?.team1_score ?? 0}–${live?.team2_score ?? 0}. This will take control if needed and replace the synced points.`, [
-      { text: 'Keep reviewing', style: 'cancel' }, { text: 'Apply local score', onPress: () => { void keeper.applyLocalScore(); } },
-    ]);
+  const reviewLocal = async () => {
+    const review = await keeper.reviewLocalScore();
+    if (!review) return;
+    const { local, synced } = review;
+    Alert.alert('Apply this local score?',
+      `Your draft is ${local.team1_score}–${local.team2_score}. The synced score is ${synced?.team1_score ?? 0}–${synced?.team2_score ?? 0}. This will take control if needed and replace the synced points.`, [
+        { text: 'Keep reviewing', style: 'cancel' }, { text: 'Apply local score', onPress: () => { void keeper.applyLocalScore(review); } },
+      ]);
+  };
 
   return <>
     {!keeper.online && <AppText accessibilityRole="text" className="mt-2 text-center text-[13px] text-warning">
@@ -37,7 +42,7 @@ export default function TournamentLiveControls({ keeper, fixture, mayWrite, firs
       <AppText className="font-semibold text-default">Review unsynced points</AppText>
       <AppText className="mt-2 text-[13px] text-default">Last synced here: {draft.synced1}–{draft.synced2}{'\n'}Current synced score: {live?.team1_score ?? game.team1_score ?? 0}–{live?.team2_score ?? game.team2_score ?? 0}{'\n'}Your local draft: {draft.team1_score}–{draft.team2_score}</AppText>
       <View className="mt-3 gap-2"><Button title="Use synced score" onPress={() => { void keeper.useSyncedScore(); }} variant="outline" disabled={!keeper.online || keeper.working || keeper.syncing} />
-        {mayWrite && <Button title="Apply local score…" onPress={reviewLocal} variant="secondary" disabled={!keeper.online || keeper.working || keeper.syncing} />}</View>
+        {mayWrite && <Button title="Review local score…" onPress={() => { void reviewLocal(); }} variant="secondary" disabled={!keeper.online || keeper.working || keeper.syncing} />}</View>
       {!mayWrite && <AppText className="mt-2 text-[13px] text-muted">This draft can’t be submitted here. Use the synced score or contact the organizer.</AppText>}
     </View>}
     {mayWrite && keeper.hasControl && <View className="mt-4 gap-3">

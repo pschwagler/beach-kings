@@ -84,6 +84,8 @@ export function usePublicTeamTournament(id: number) {
           connected = false;
           clearInterval(heartbeat);
           if (controller.signal.aborted) return;
+          // HTTP can refresh an expired credential. A definitive denial clears the viewer.
+          if (message.code === 4401) void refresh();
           if (message.code === 1008) {
             stopViewing(message.reason === 'Tournament not found' ? 'Tournament not found.' : 'Tournament access is unavailable.');
             return;

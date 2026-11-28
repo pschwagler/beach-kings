@@ -65,6 +65,11 @@ afterEach(() => { onlineManager.setOnline(true); });
 it('retains offline points locally and requires review before any reconnect upload', async () => {
   const { result, unmount } = mount();
   await waitFor(() => expect(result.current.loaded).toBe(true));
+  act(() => { onlineManager.setOnline(false); });
+  await act(async () => { await result.current.takeControl(false); });
+  expect(api.claimTeamTournamentLive).not.toHaveBeenCalled();
+  expect(result.current.draft).toBeNull();
+  act(() => { onlineManager.setOnline(true); });
   await act(async () => { await result.current.takeControl(false); });
   await waitFor(() => expect(result.current.hasControl).toBe(true));
   act(() => { onlineManager.setOnline(false); });
@@ -75,7 +80,11 @@ it('retains offline points locally and requires review before any reconnect uplo
   act(() => { onlineManager.setOnline(true); });
   await waitFor(() => expect(result.current.needsReview).toBe(true));
   expect(api.updateTeamTournamentLive).not.toHaveBeenCalled();
-  await act(async () => { await result.current.applyLocalScore(); });
+  await act(async () => {
+    const review = await result.current.reviewLocalScore();
+    expect(review?.synced).toMatchObject({ team1_score: 0, team2_score: 0 });
+    await result.current.applyLocalScore(review!);
+  });
   expect(api.updateTeamTournamentLive).toHaveBeenCalledTimes(1);
   expect(result.current.draft).toMatchObject({ dirty: false, revision: 1, team1_score: 1, team2_score: 1 });
   expect(api.finishTeamTournamentLive).not.toHaveBeenCalled();
@@ -91,10 +100,62 @@ it('reviews an offline draft after another device takes over and uses a fresh ge
   expect(result.current.hasControl).toBe(false);
   expect(result.current.needsReview).toBe(true);
   expect(api.updateTeamTournamentLive).not.toHaveBeenCalled();
-  await act(async () => { await result.current.applyLocalScore(); });
-  expect(api.takeoverTeamTournamentLive).toHaveBeenCalledTimes(1);
+  await act(async () => {
+    const review = await result.current.reviewLocalScore();
+    expect(review?.synced).toMatchObject({ team1_score: 4, team2_score: 3 });
+    await result.current.applyLocalScore(review!);
+  });
+  expect(api.takeoverTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({
+    expected_score_version: { generation: 2, revision: 5 },
+  }));
   expect(api.updateTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({ generation: 3, revision: 0, team1_score: 1 }));
   expect(result.current.draft?.generation).toBe(3);
+  unmount();
+});
+
+it('fetches before review and never applies a draft over a newer synced score', async () => {
+  const { result, unmount } = mount();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  await act(async () => { await result.current.takeControl(false); });
+  act(() => { onlineManager.setOnline(false); result.current.adjust(1, 1); });
+  setLive(2, 5, 4, 3);
+  act(() => { onlineManager.setOnline(true); });
+  await act(async () => {
+    const review = await result.current.reviewLocalScore();
+    expect(review?.synced).toMatchObject({ generation: 2, revision: 5, team1_score: 4, team2_score: 3 });
+    expect(api.takeoverTeamTournamentLive).not.toHaveBeenCalled();
+    setLive(2, 6, 5, 3);
+    jest.mocked(api.takeoverTeamTournamentLive).mockRejectedValueOnce(new Error('The synced score changed.'));
+    await result.current.applyLocalScore(review!);
+  });
+  expect(api.takeoverTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({
+    expected_score_version: { generation: 2, revision: 5 },
+  }));
+  expect(api.updateTeamTournamentLive).not.toHaveBeenCalled();
+  expect(result.current.needsReview).toBe(true);
+  expect(result.current.draft).toMatchObject({ generation: 1, team1_score: 1, dirty: true });
+  expect(result.current.message).toBe('The synced score changed.');
+  unmount();
+});
+
+it('uses the reviewed revision even when this device still controls the score', async () => {
+  const { result, unmount } = mount();
+  await waitFor(() => expect(result.current.loaded).toBe(true));
+  await act(async () => { await result.current.takeControl(false); });
+  act(() => { onlineManager.setOnline(false); result.current.adjust(1, 1); });
+  setLive(1, 5, 4, 3);
+  act(() => { onlineManager.setOnline(true); });
+  await act(async () => {
+    const review = await result.current.reviewLocalScore();
+    expect(review?.synced).toMatchObject({ generation: 1, revision: 5, team1_score: 4, team2_score: 3 });
+    setLive(1, 6, 5, 3);
+    jest.mocked(api.updateTeamTournamentLive).mockRejectedValueOnce(new Error('The synced score changed.'));
+    await result.current.applyLocalScore(review!);
+  });
+  expect(api.takeoverTeamTournamentLive).not.toHaveBeenCalled();
+  expect(api.updateTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({ generation: 1, revision: 5 }));
+  expect(result.current.needsReview).toBe(true);
+  expect(result.current.draft).toMatchObject({ generation: 1, team1_score: 1, dirty: true });
   unmount();
 });
 
@@ -173,7 +234,11 @@ it('isolates Game 2 live commands and its offline draft from Game 1', async () =
   act(() => { onlineManager.setOnline(true); });
   await waitFor(() => expect(restored.result.current.needsReview).toBe(true));
   expect(api.updateTeamTournamentLive).not.toHaveBeenCalled();
-  await act(async () => { await restored.result.current.applyLocalScore(); });
+  await act(async () => {
+    const review = await restored.result.current.reviewLocalScore();
+    expect(review?.synced).toMatchObject({ team1_score: 4, team2_score: 7 });
+    await restored.result.current.applyLocalScore(review!);
+  });
   expect(api.updateTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({ game_number: 2, team1_score: 5 }));
   await act(async () => { await restored.result.current.finishGame([15, 7]); });
   expect(api.finishTeamTournamentLive).toHaveBeenCalledWith(1, 10, expect.objectContaining({ game_number: 2, team1_score: 15 }));

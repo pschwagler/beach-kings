@@ -68,13 +68,29 @@ def upgrade():
 
 
 def downgrade():
+    # Tournament writes lock the event before editing its games.
+    op.execute("LOCK TABLE team_tournaments IN EXCLUSIVE MODE")
     op.execute("""
         DO $$
         BEGIN
-            IF EXISTS (SELECT 1 FROM team_tournament_games
-                       WHERE game_number = 2 AND (status != 'SCHEDULED' OR live_score IS NOT NULL))
-            THEN
-                RAISE EXCEPTION 'Cannot downgrade with recorded or live second tournament games';
+            IF EXISTS (
+                SELECT 1
+                FROM team_tournament_games game2
+                JOIN team_tournament_fixtures fixture ON fixture.id = game2.fixture_id
+                JOIN team_tournaments event ON event.id = fixture.tournament_id
+                LEFT JOIN team_tournament_games game1
+                    ON game1.fixture_id = fixture.id AND game1.game_number = 1
+                WHERE game2.game_number = 2
+                  AND (
+                      event.state NOT IN ('READY', 'CANCELLED')
+                      OR game1.game_number IS NULL
+                      OR game1.status <> 'SCHEDULED'
+                      OR game1.live_score IS NOT NULL
+                      OR game2.status <> 'SCHEDULED'
+                      OR game2.live_score IS NOT NULL
+                  )
+            ) THEN
+                RAISE EXCEPTION 'Cannot downgrade with started or scored two-game tournament fixtures';
             END IF;
         END $$
     """)

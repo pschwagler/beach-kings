@@ -74,6 +74,7 @@ from backend.services.leagues.league_lifecycle import (
     LeagueArchivedError,
     require_unarchived_league,
 )
+from backend.services.tournaments.visibility import tournament_for_session
 from backend.utils.datetime_utils import format_session_date, session_date_sort_key
 
 if TYPE_CHECKING:
@@ -119,16 +120,22 @@ async def get_session(session: AsyncSession, session_id: int) -> Optional[Dict]:
     from the sessions table (not derived via Season) so that gap sessions
     (season_id=NULL, league_id set) expose their league correctly.
     """
-    result = await session.execute(select(Session).where(Session.id == session_id))
-    s = result.scalar_one_or_none()
-    if not s:
+    result = await session.execute(
+        select(Session, TeamTournament.id)
+        .outerjoin(TeamTournament, TeamTournament.session_id == Session.id)
+        .where(Session.id == session_id)
+    )
+    row = result.one_or_none()
+    if not row:
         return None
+    s, tournament_id = row
     return {
         "id": s.id,
         "date": s.date,
         "name": s.name,
         "status": s.status.value if s.status else None,
         "code": s.code,
+        "tournament_id": tournament_id,
         "season_id": s.season_id,
         "league_id": s.league_id,
         "court_id": s.court_id,
@@ -175,20 +182,23 @@ async def get_session_by_code(db_session: AsyncSession, code: str) -> Optional[D
             updater.full_name,
             Court.name.label("court_name"),
             Court.slug.label("court_slug"),
+            TeamTournament.id,
         )
         .outerjoin(creator, Session.created_by == creator.id)
         .outerjoin(updater, Session.updated_by == updater.id)
         .outerjoin(Court, Session.court_id == Court.id)
+        .outerjoin(TeamTournament, TeamTournament.session_id == Session.id)
         .where(Session.code == code)
     )
     result = await db_session.execute(q)
     row = result.one_or_none()
     if not row:
         return None
-    s, league_id, created_by_name, updated_by_name, court_name, court_slug = row
+    s, league_id, created_by_name, updated_by_name, court_name, court_slug, tournament_id = row
     return {
         "id": s.id,
         "code": s.code,
+        "tournament_id": tournament_id,
         "date": s.date,
         "name": s.name,
         "status": s.status.value if s.status else None,
@@ -262,7 +272,7 @@ async def get_open_sessions_for_user(
         .outerjoin(creator_alias, Session.created_by == creator_alias.id)
         .outerjoin(Court, Session.court_id == Court.id)
         .where(
-            ~select(TeamTournament.id).where(TeamTournament.session_id == Session.id).exists(),
+            ~tournament_for_session(Session.id).exists(),
             or_(
                 Session.created_by == player_id,
                 Session.id.in_(match_sess.scalar_subquery()),
@@ -827,6 +837,7 @@ async def create_session(
                 Session.date == date,
                 Session.season_id.is_(None),
                 Session.league_id.is_(None),  # exclude gap games (league_id SET, season_id NULL)
+                ~tournament_for_session(Session.id).exists(),
             )
         )
     )

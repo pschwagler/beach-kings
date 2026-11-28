@@ -49,6 +49,7 @@ export interface TournamentPreview {
 export interface TournamentLiveClaimInput {
   readonly device_id: string;
   readonly game_number?: TournamentGameNumber;
+  readonly expected_score_version?: { readonly generation: number; readonly revision: number };
 }
 
 export interface TournamentLiveWriteInput {

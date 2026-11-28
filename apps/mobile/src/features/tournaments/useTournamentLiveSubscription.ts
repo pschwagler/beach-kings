@@ -18,7 +18,7 @@ export function useTournamentLiveSubscription(id: number, enabled: boolean) {
     if (!data || typeof data !== 'object' || (data as { type?: string }).type !== 'tournament_live') return;
     void client.invalidateQueries({ queryKey: tournamentKeys.detail(userId, id), exact: true });
   }, [client, id, userId]);
-  const connection = useWebSocket({ url: apiWebSocketUrl(`/api/tournaments/${id}/live`), enabled: enabled && id > 0, onMessage, initialMessage: authenticate });
+  const connection = useWebSocket({ url: apiWebSocketUrl(`/api/ws/tournaments/${id}`), enabled: enabled && id > 0, onMessage, initialMessage: authenticate });
   useEffect(() => {
     if (!enabled) return;
     // Refresh after reconnect and retain a short fallback when streaming is unavailable.

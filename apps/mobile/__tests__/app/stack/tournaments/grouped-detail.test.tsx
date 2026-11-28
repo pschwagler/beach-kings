@@ -127,7 +127,7 @@ it('finishes a valid live score in one tap once syncing is complete', async () =
     draft: null, loaded: true, online: true, working: false, syncing: false, needsReview: false,
     hasControl: true, message: null, takeControl: jest.fn(), adjust: jest.fn(),
     finishGame: jest.fn().mockResolvedValue(true), releaseControl: jest.fn(),
-    useSyncedScore: jest.fn(), applyLocalScore: jest.fn(),
+    useSyncedScore: jest.fn(), reviewLocalScore: jest.fn(), applyLocalScore: jest.fn(),
   };
   const saved = jest.fn();
   const confirm = jest.spyOn(Alert, 'alert');
@@ -161,4 +161,19 @@ it('names both winners when teams split a matchup and awards a forfeit without p
   fireEvent.press(row);
   expect(within(screen.getByTestId('tournament-game-1')).getByText('Won by Player 2 / Player 3')).toBeTruthy();
   expect(within(screen.getByTestId('tournament-game-2')).getByText('Won by Player 4 / Player 5')).toBeTruthy();
+});
+
+it('lets an organizer record a forfeit while another device keeps score', async () => {
+  const event = tournamentFixture({ state: 'POOL_PLAY', viewer_is_director: true });
+  const fixture = { ...event.fixtures[0], games: [game(1), { ...game(2), live_score: {
+    active: true, generation: 1, revision: 3, team1_score: 4, team2_score: 2,
+    scorer_player_id: 4, scorer_name: 'Player 4', updated_at: null,
+  } }] };
+  jest.mocked(api.getTeamTournament).mockResolvedValue({ ...event, fixtures: [fixture] });
+  render(<QueryClientProvider client={new QueryClient()}><ThemeProvider><TournamentDetailRoute /></ThemeProvider></QueryClientProvider>);
+  fireEvent.press(await screen.findByTestId('tournament-tab-schedule'));
+  fireEvent.press(screen.getByTestId('tournament-fixture-10'));
+  fireEvent.press(screen.getByTestId('tournament-open-forfeit'));
+  expect(screen.getByLabelText('Forfeit reason')).toBeTruthy();
+  expect(screen.queryByTestId('tournament-score-save')).toBeNull();
 });
