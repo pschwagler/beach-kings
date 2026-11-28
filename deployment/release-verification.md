@@ -100,3 +100,24 @@ For dependency reviews, fetch main, record the reviewed SHA, and audit its
 dependencies and audit the app images. Deploy Prod also scans the exact
 frontend/backend images and blocks fixable high and critical findings. Track
 PostgreSQL, Redis, and EC2 host updates separately.
+
+## Production disk and frontend errors
+
+The hourly **Production disk usage** workflow fails at 80% root filesystem
+usage. Enable GitHub Actions failure notifications to receive the alert. Run
+the workflow manually to check the current state. After the release health
+checks pass, deployment removes unused, untagged Beach Kings release images
+whose exact digests can still be pulled from GHCR.
+
+On the host, inspect recent entries in /var/log/nginx/frontend-failures.log.
+For a request ID from a failed frontend request, look for its structured
+framework exception across container replacements:
+
+```bash
+sudo journalctl CONTAINER_NAME=beach-kings-frontend-1 --since '24 hours ago' -o cat |
+  jq -Rc --arg id "$REQUEST_ID" 'fromjson? | select(.event == "frontend_request_error" and .requestId == $id)'
+```
+
+Nginx records gateway failures too. If the request never reached Next.js,
+inspect the Nginx error log at the corresponding time. The host journal and
+Nginx log rotation determine retention.
