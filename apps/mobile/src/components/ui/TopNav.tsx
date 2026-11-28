@@ -1,6 +1,6 @@
 /**
  * Top navigation bar matching wireframe design.
- * 44px height, dark teal background, white title centered.
+ * Minimum 44px height, growing with text scaling; white title centered.
  * Dark mode: near-black bg with subtle bottom border.
  *
  * Modes:
@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import BackButton from './BackButton';
 import SearchBar from './SearchBar';
@@ -50,12 +50,13 @@ export default function TopNav({
   searchPlaceholder,
   transparent = false,
 }: TopNavProps): React.ReactNode {
+  const { fontScale } = useWindowDimensions();
   const containerClass = transparent
     ? 'min-h-11 flex-row items-center px-lg py-xs'
     : 'min-h-11 bg-nav flex-row items-center px-lg py-xs dark:border-b border-divider';
 
   return (
-    <View className={containerClass}>
+    <View key={fontScale} className={containerClass}>
       {/* Left slot — custom leftAction overrides showBack */}
       <View className="min-w-11 self-stretch items-start justify-center">
         {leftAction != null

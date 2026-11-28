@@ -25,6 +25,7 @@ from backend.database.models import (
     SessionStatus,
 )
 from backend.services.players.player_lifecycle import historical_id, historical_name
+from backend.services.tournaments.visibility import tournament_for_session
 
 logger = logging.getLogger(__name__)
 
@@ -171,6 +172,8 @@ async def get_my_games(
     result_filter: Optional[str] = None,
     limit: int = 50,
     offset: int = 0,
+    *,
+    include_tournaments: bool = False,
 ) -> Optional[Tuple[List[Dict], int]]:
     """
     Fetch game history for a player, shaped for the My Games screen.
@@ -182,6 +185,7 @@ async def get_my_games(
         result_filter: Optional filter by result — "W", "L", or "D".
         limit: Max number of records to return.
         offset: Pagination offset.
+        include_tournaments: Include canonical results from eligible tournament sessions.
 
     Returns:
         Tuple of (list of GameHistoryEntry dicts, total count), or None when
@@ -251,6 +255,8 @@ async def get_my_games(
 
     if league_id is not None:
         query = query.where(Session.league_id == league_id)
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
 
     all_rows = (await session.execute(query)).all()
 

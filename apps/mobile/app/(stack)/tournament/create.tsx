@@ -1,11 +1,7 @@
 import React from 'react';
-import ComingSoon from '@/components/screens/ComingSoon';
+import TeamTournamentCreateScreen from '@/components/screens/Tournaments/TeamTournamentCreateScreen';
+import TournamentFeatureGate from '@/components/screens/Tournaments/TournamentFeatureGate';
 
 export default function TournamentCreateRoute(): React.ReactNode {
-  return (
-    <ComingSoon
-      title="Create Tournament"
-      description="Tournament creation is not available yet."
-    />
-  );
+  return <TournamentFeatureGate><TeamTournamentCreateScreen /></TournamentFeatureGate>;
 }

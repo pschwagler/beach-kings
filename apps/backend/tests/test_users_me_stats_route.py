@@ -89,7 +89,8 @@ def _override_auth():
         return FAKE_USER_WITH_PLAYER
 
     app.dependency_overrides[require_verified_player] = _fake
-    yield
+    with patch("backend.api.routes.users.can_view_tournament", new=AsyncMock(return_value=False)):
+        yield
     app.dependency_overrides.pop(require_verified_player, None)
 
 

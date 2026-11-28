@@ -28,6 +28,13 @@ export interface CourtReviewTag {
 
 /** Shared, complete court catalog for distance-aware selection workflows. */
 export const courtQueries = {
+  places: (text: string, coords: CourtQueryCoords | null, enabled = true) => queryOptions({
+    queryKey: courtKeys.places(text.trim(), coords?.latitude ?? null, coords?.longitude ?? null),
+    queryFn: ({ signal }) => api.searchPlaces(text, coords ?? undefined, signal),
+    enabled: enabled && text.trim().length >= 2,
+    staleTime: COURT_CATALOG_STALE_TIME_MS,
+    retry: false,
+  }),
   catalog: (
     userId: number,
     coords: CourtQueryCoords | null,

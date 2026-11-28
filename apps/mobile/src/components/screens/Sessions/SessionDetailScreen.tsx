@@ -15,7 +15,7 @@ import RefreshScrollView from '@/components/refresh/RefreshScrollView';
  * Wireframe ref: session-active.html, session-detail.html
  */
 
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
   View,
@@ -278,6 +278,10 @@ export default function SessionDetailScreen({ sessionId }: Props): React.ReactNo
   const [showMyGamesOverride, setShowMyGamesOverride] = useState<boolean | null>(null);
   const [submitConfirmVisible, setSubmitConfirmVisible] = useState(false);
   const dateEditorRef = useRef<InlineSessionDateHandle>(null);
+  const tournamentId = session?.tournament_id;
+  useEffect(() => {
+    if (tournamentId != null) router.replace(routes.tournament(tournamentId));
+  }, [router, tournamentId]);
 
   const hasPlaceholders =
     session?.players.some((p) => p.is_placeholder) ?? false;
@@ -290,14 +294,14 @@ export default function SessionDetailScreen({ sessionId }: Props): React.ReactNo
     showMyGamesOverride ?? (session?.status !== 'active' && myGames.length > 0);
   const displayedGames = showMyGamesOnly && showToggle ? myGames : (session?.games ?? []);
 
-  if (isLoading && !isRefreshing) {
+  if (tournamentId != null || (isLoading && !isRefreshing)) {
     return (
       <SafeAreaView
         className="flex-1 bg-page"
         edges={['top']}
         testID="session-detail-screen"
       >
-        <TopNav title="Session" showBack />
+        <TopNav title={tournamentId != null ? 'Tournament' : 'Session'} showBack />
         <SessionDetailSkeleton />
       </SafeAreaView>
     );

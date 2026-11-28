@@ -3,7 +3,20 @@
  */
 
 import React from 'react';
-import { render, fireEvent } from '@testing-library/react-native';
+import { render as renderTestingLibrary, act, fireEvent } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { tournamentKeys } from '@/features/tournaments/keys';
+import { useFocusEffect } from 'expo-router';
+import { api } from '@/lib/api';
+import { tournamentFixture } from '../../test-support/tournamentFixture';
+
+function render(ui: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(tournamentKeys.mine(1), []);
+  return renderTestingLibrary(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
+
+jest.mock('@/lib/api', () => ({ api: { getMyTeamTournaments: jest.fn(async () => []) } }));
 import { RefreshControl } from 'react-native';
 
 // ---------------------------------------------------------------------------
@@ -11,6 +24,8 @@ import { RefreshControl } from 'react-native';
 // ---------------------------------------------------------------------------
 
 const mockPush = jest.fn();
+let mockTournamentEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: () => ({ enabled: mockTournamentEnabled, isLoading: false }) }));
 const mockRefetchAll = jest.fn().mockResolvedValue(undefined);
 const mockMakeQuery = <T,>(data: T, overrides: Record<string, unknown> = {}) => ({
   data,
@@ -84,7 +99,7 @@ jest.mock('@/theme/usePaletteColors', () => ({
 
 jest.mock('@/contexts/AuthContext', () => ({
   __esModule: true,
-  useAuth: () => ({ profileComplete: true }),
+  useAuth: () => ({ profileComplete: true, user: { id: 1 } }),
 }));
 
 jest.mock('@/features/notifications', () => ({
@@ -240,9 +255,36 @@ describe('resolveHomeLeadState', () => {
 
 describe('HomeScreen navigation', () => {
   beforeEach(() => {
+    mockTournamentEnabled = true;
     mockPush.mockReset();
     mockRefetchAll.mockClear();
     resetDashboardState();
+  });
+
+  it('opens tournament management from the Home section', () => {
+    const screen = render(<HomeScreen />);
+    fireEvent.press(screen.getByTestId('view-all-Tournaments'));
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/tournaments');
+    fireEvent.press(screen.getByTestId('home-create-tournament'));
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/tournaments/new');
+  });
+
+  it('hides tournament navigation and does not fetch tournaments when the flag is off', () => {
+    mockTournamentEnabled = false;
+    jest.mocked(api.getMyTeamTournaments).mockClear();
+    const screen = render(<HomeScreen />);
+    expect(screen.queryByTestId('home-tournaments-section')).toBeNull();
+    expect(api.getMyTeamTournaments).not.toHaveBeenCalled();
+  });
+
+  it('finds an organizer-added tournament when the player returns to Home', async () => {
+    jest.mocked(useFocusEffect).mockClear();
+    jest.mocked(api.getMyTeamTournaments).mockResolvedValueOnce([tournamentFixture({ viewer_is_director: false, viewer_team_id: 1 })]);
+    const screen = render(<HomeScreen />);
+    expect(screen.queryByText('Saturday beach day')).toBeNull();
+    const focusEffects = jest.mocked(useFocusEffect).mock.calls.map(([focus]) => focus);
+    await act(async () => { focusEffects.forEach(focus => focus()); });
+    expect(await screen.findByText('Saturday beach day')).toBeTruthy();
   });
 
   it('Recent Games "View All" navigates to /(stack)/my-games', () => {

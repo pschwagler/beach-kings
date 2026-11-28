@@ -1254,7 +1254,7 @@ async def _enqueue_s3_deletions(player: Player, player_id: int, session: AsyncSe
     session.add_all([MediaDeletionJob(object_key=key) for key in sorted(keys) if key])
 
 
-async def _delete_player_stats(session: AsyncSession, player_id: int) -> None:
+async def delete_player_stats(session: AsyncSession, player_id: int) -> None:
     """Delete all stats rows for a player."""
     await session.execute(
         delete(PartnershipStats).where(
@@ -1478,7 +1478,7 @@ async def execute_account_deletion(session: AsyncSession, user_id: int) -> bool:
 
     if player_id:
         await _enqueue_s3_deletions(player, player_id, session)
-        await _delete_player_stats(session, player_id)
+        await delete_player_stats(session, player_id)
         await _delete_social_data(session, player_id)
         await _delete_league_participation(session, player_id)
         await _delete_court_contributions(session, player_id)

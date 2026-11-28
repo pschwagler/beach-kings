@@ -151,11 +151,14 @@ class TestPlayerMatchHistory:
         """Happy path: returns list of matches for existing player."""
         fake_matches = [{"id": 1, "score": "21-15"}]
 
-        async def fake_history(session, pid):
+        async def fake_history(session, pid, *, include_tournaments):
             return fake_matches
 
         monkeypatch.setattr(
             data_service, "get_player_match_history_by_id", fake_history, raising=True
+        )
+        monkeypatch.setattr(
+            "backend.api.routes.players.can_view_tournament", lambda *_: _async(False)
         )
 
         client = TestClient(app)
@@ -167,11 +170,14 @@ class TestPlayerMatchHistory:
     def test_returns_404_when_player_not_found(self, monkeypatch):
         """Service returning None triggers 404."""
 
-        async def fake_history(session, pid):
+        async def fake_history(session, pid, *, include_tournaments):
             return None
 
         monkeypatch.setattr(
             data_service, "get_player_match_history_by_id", fake_history, raising=True
+        )
+        monkeypatch.setattr(
+            "backend.api.routes.players.can_view_tournament", lambda *_: _async(False)
         )
 
         client = TestClient(app)

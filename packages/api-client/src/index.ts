@@ -22,6 +22,7 @@ export * from './sessionMethods';
 export * from './signupMethods';
 export * from './userMethods';
 export * from './moderationMethods';
+export * from './tournamentMethods';
 export { createApiMethods } from './methods';
 
 import { ApiClient } from './client';

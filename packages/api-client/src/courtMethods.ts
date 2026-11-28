@@ -17,6 +17,14 @@ import type {
 const WIND_EXPOSURES = new Set(['sheltered', 'mixed', 'exposed']);
 const SAND_DEPTHS = new Set(['shallow', 'typical', 'deep']);
 
+export interface CourtPlaceSearchResult {
+  readonly id: string;
+  readonly primary_text: string;
+  readonly secondary_text: string;
+  readonly latitude: number;
+  readonly longitude: number;
+}
+
 function normalizeCourt(court: Court): Court {
   const normalized = { ...court };
   if ('wind_exposure' in court) {
@@ -80,6 +88,15 @@ export function createCourtMethods(api: AxiosInstance) {
     async getCityAutocomplete(text: string) {
       const response = await api.get('/api/geocode/autocomplete', { params: { text } });
       return response.data;
+    },
+
+    /** Address/place search; unlike city autocomplete this can position a map pin. */
+    async searchPlaces(text: string, coords?: { latitude: number; longitude: number }, signal?: AbortSignal): Promise<CourtPlaceSearchResult[]> {
+      const response = await api.get<CourtPlaceSearchResult[]>('/api/geocode/places', {
+        params: { text: text.trim(), ...(coords ? { lat: coords.latitude, lng: coords.longitude } : {}) },
+        signal,
+      });
+      return response.data.filter((place) => Number.isFinite(place.latitude) && Number.isFinite(place.longitude));
     },
 
     // -----------------------------------------------------------------------

@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request, Response
 
 from backend.api.routes import sessions
 from backend.models.schemas.sessions import SessionRosterDetailResponse
@@ -85,15 +85,20 @@ async def test_full_detail_capability_preserves_write_policy(
     )
     db = SimpleNamespace(execute=AsyncMock(return_value=result))
     user = {"id": 7}
+    request = Request({"type": "http", "headers": []})
 
     if expected is None:
         with pytest.raises(HTTPException) as error:
-            await sessions.get_session_detail(42, current_user=user, session=db)
+            await sessions.get_session_detail(
+                42, request, Response(), current_user=user, session=db
+            )
         assert error.value.status_code == 404
         db.execute.assert_not_awaited()
         return
 
-    payload = await sessions.get_session_detail(42, current_user=user, session=db)
+    payload = await sessions.get_session_detail(
+        42, request, Response(), current_user=user, session=db
+    )
     serialized = SessionRosterDetailResponse.model_validate(payload).model_dump()
 
     assert serialized["can_edit_metadata"] is expected

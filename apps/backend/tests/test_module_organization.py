@@ -12,11 +12,12 @@ BACKEND_ROOT = Path(__file__).parents[1]
 
 
 def test_orm_models_are_registered_from_domain_package():
-    assert len(Base.metadata.tables) == 77
+    assert len(Base.metadata.tables) == 82
     assert models.LeaguePicture.__tablename__ == "league_pictures"
     assert models.FeatureFlag.__tablename__ == "feature_flags"
     assert models.FeatureFlagChange.__tablename__ == "feature_flag_changes"
     assert models.Player.__tablename__ == "players"
+    assert models.TeamTournament.__tablename__ == "team_tournaments"
     assert models.KobTournament.__tablename__ == "kob_tournaments"
     assert models.ModerationCase.__tablename__ == "moderation_cases"
     assert models.ModerationWarning.__tablename__ == "moderation_warnings"

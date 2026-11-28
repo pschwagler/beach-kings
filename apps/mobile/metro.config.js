@@ -32,6 +32,9 @@ const nativeWindConfig = withNativeWind(config, {
   input: path.resolve(projectRoot, 'global.css'),
   configPath: path.resolve(projectRoot, 'tailwind.config.ts'),
   projectRoot,
+  // Optional fallback for Metro versions whose file-change event shape differs
+  // from NativeWind v4's virtual module watcher. Useful for native QA runs.
+  forceWriteFileSystem: process.env.BEACH_LEAGUE_METRO_FILESYSTEM_CSS === '1',
 });
 
 // Sentry's serializer emits the debug IDs needed to match production bundles

@@ -1,11 +1,7 @@
 import React from 'react';
-import ComingSoon from '@/components/screens/ComingSoon';
+import TeamTournamentDetailScreen from '@/components/screens/Tournaments/TeamTournamentDetailScreen';
+import TournamentFeatureGate from '@/components/screens/Tournaments/TournamentFeatureGate';
 
 export default function TournamentDetailRoute(): React.ReactNode {
-  return (
-    <ComingSoon
-      title="Tournaments"
-      description="Tournament details are not available yet."
-    />
-  );
+  return <TournamentFeatureGate><TeamTournamentDetailScreen /></TournamentFeatureGate>;
 }

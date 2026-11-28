@@ -63,6 +63,8 @@ from backend.api.routes.admin import router as admin_router
 from backend.api.routes.feature_flags import router as feature_flags_router
 from backend.api.routes.calc import router as calc_router
 from backend.api.routes.kob import router as kob_router
+from backend.api.routes.team_tournaments import router as team_tournaments_router
+from backend.api.routes.tournament_operations import live_router as tournament_live_router
 from backend.api.routes.push_tokens import router as push_tokens_router
 from backend.api.routes.moderation import router as moderation_router
 
@@ -88,5 +90,7 @@ router.include_router(signups_router)
 router.include_router(admin_router)
 router.include_router(calc_router)
 router.include_router(kob_router)
+router.include_router(team_tournaments_router)
+router.include_router(tournament_live_router)
 
 router.include_router(feature_flags_router)

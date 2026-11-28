@@ -9,6 +9,7 @@ is_ranked enforcement, invite details, and claim/merge flows.
 import re
 import secrets
 import logging
+from datetime import timedelta
 from typing import Optional
 
 from backend.services.players.gender_inference import infer_gender_from_name
@@ -29,6 +30,8 @@ from backend.database.models import (
     League,
     SessionParticipant,
     NotificationType,
+    TeamTournament,
+    TeamTournamentTeam,
 )
 from backend.models.schemas import (
     PlaceholderPlayerResponse,
@@ -75,7 +78,39 @@ class PlaceholderNotFoundError(ValueError):
 
 
 class MergeConflictError(ValueError):
-    """Raised when placeholder and target both appear in the same match."""
+    """Raised when a merge would duplicate a player in a match or tournament."""
+
+
+class PlaceholderTournamentConflictError(ValueError):
+    """Raised when deleting a guest would break a tournament roster."""
+
+
+def _tournament_team_slots(player_id: int):
+    return or_(
+        TeamTournamentTeam.player1_id == player_id, TeamTournamentTeam.player2_id == player_id
+    )
+
+
+async def _is_on_tournament_roster(session: AsyncSession, player_id: int) -> bool:
+    team_id = await session.scalar(
+        select(TeamTournamentTeam.id).where(_tournament_team_slots(player_id)).limit(1)
+    )
+    return team_id is not None
+
+
+async def _lock_tournaments_for_player(session: AsyncSession, player_id: int) -> tuple[int, ...]:
+    """Serialize identity changes with scoring and roster edits."""
+    tournament_ids = await session.scalars(
+        select(TeamTournament.id)
+        .where(
+            TeamTournament.id.in_(
+                select(TeamTournamentTeam.tournament_id).where(_tournament_team_slots(player_id))
+            )
+        )
+        .order_by(TeamTournament.id)
+        .with_for_update()
+    )
+    return tuple(tournament_ids)
 
 
 async def create_placeholder(
@@ -260,18 +295,24 @@ async def delete_placeholder(
     """
     # Verify placeholder exists and is owned by the caller
     result = await session.execute(
-        select(Player).where(
+        select(Player)
+        .where(
             and_(
                 Player.id == player_id,
                 Player.is_placeholder.is_(True),
             )
         )
+        .with_for_update()
     )
     placeholder = result.scalar_one_or_none()
     if placeholder is None:
         raise ValueError("Placeholder player not found")
     if placeholder.created_by_player_id != creator_player_id:
         raise PermissionError("You can only delete placeholders you created")
+    if await _is_on_tournament_roster(session, player_id):
+        raise PlaceholderTournamentConflictError(
+            "This guest is on a tournament roster and cannot be deleted."
+        )
 
     # Find the system "Unknown Player" record
     unknown_result = await session.execute(
@@ -526,13 +567,15 @@ async def merge_placeholder_into_player(
     session: AsyncSession,
     placeholder_id: int,
     target_player_id: int,
+    *,
+    tournament_ids: tuple[int, ...] | None = None,
 ) -> dict:
     """
     Merge a placeholder player into an existing real player in a single transaction.
 
     Steps:
       1. Reject if any match contains both placeholder and target (data entry error)
-      2. Transfer match FKs to target
+      2. Reject duplicate tournament players and transfer roster and match FKs to target
       3. Transfer match created_by references
       4. Transfer session_participants (skip duplicates)
       5. Transfer league memberships (skip duplicates)
@@ -542,14 +585,32 @@ async def merge_placeholder_into_player(
         session: Database session
         placeholder_id: ID of the placeholder player being merged away
         target_player_id: ID of the real player absorbing the placeholder
+        tournament_ids: Tournament rows already locked by the caller, if available
 
     Returns:
         Dict with transferred_matches (int)
 
     Raises:
-        MergeConflictError: If any match contains both placeholder and target
+        MergeConflictError: If a match or tournament contains both players
     """
-    # 1. Reject if placeholder and target both appear in any match
+    if tournament_ids is None:
+        tournament_ids = await _lock_tournaments_for_player(session, placeholder_id)
+    if tournament_ids:
+        tournament_conflict = await session.scalar(
+            select(TeamTournamentTeam.id)
+            .where(
+                TeamTournamentTeam.tournament_id.in_(tournament_ids),
+                _tournament_team_slots(target_player_id),
+            )
+            .limit(1)
+        )
+        if tournament_conflict is not None:
+            raise MergeConflictError(
+                "Your player profile already appears in a tournament with this guest, "
+                "so you can’t claim their profile."
+            )
+
+    # Reject if placeholder and target both appear in any match.
     placeholder_condition = or_(
         *(getattr(Match, col) == placeholder_id for col in MATCH_PLAYER_FK_COLS)
     )
@@ -566,6 +627,26 @@ async def merge_placeholder_into_player(
         raise MergeConflictError(
             f"Your player profile already appears in {match_count} {match_label} with or "
             "against this player, so you can’t claim their profile."
+        )
+
+    # Transfer roster FKs while preserving team identities, schedules and results.
+    if tournament_ids:
+        for column in (TeamTournamentTeam.player1_id, TeamTournamentTeam.player2_id):
+            await session.execute(
+                update(TeamTournamentTeam)
+                .where(
+                    TeamTournamentTeam.tournament_id.in_(tournament_ids), column == placeholder_id
+                )
+                .values({column: target_player_id})
+            )
+        await session.execute(
+            update(TeamTournament)
+            .where(TeamTournament.id.in_(tournament_ids))
+            .values(
+                updated_at=func.greatest(
+                    func.clock_timestamp(), TeamTournament.updated_at + timedelta(microseconds=1)
+                )
+            )
         )
 
     # 2. Transfer match FKs from placeholder to target
@@ -639,6 +720,11 @@ async def merge_placeholder_into_player(
         .where(PlayerInvite.player_id == placeholder_id)
         .values(player_id=target_player_id)
     )
+    if tournament_ids:
+        from backend.services.players.user_service import delete_player_stats
+
+        # Completed placeholder games can still have derived, non-rating stats.
+        await delete_player_stats(session, placeholder_id)
     await session.execute(delete(Player).where(Player.id == placeholder_id))
 
     logger.info(
@@ -716,7 +802,7 @@ async def claim_invite(
     Handles two paths:
       - **No existing player**: The placeholder becomes the claiming user's player
         (user_id set, is_placeholder flipped to False).
-      - **Has existing player (merge)**: All match/session/league references are
+      - **Has existing player (merge)**: Match, session, league and tournament references are
         transferred from the placeholder to the existing player.
 
     After either path: flip ranked status on affected matches, update invite
@@ -752,10 +838,11 @@ async def claim_invite(
         raise InviteAlreadyClaimedError("Invite has already been claimed")
 
     placeholder_id = invite.player_id
+    tournament_ids = await _lock_tournaments_for_player(session, placeholder_id)
 
     # Load the placeholder player
-    placeholder = await session.get(Player, placeholder_id)
-    if placeholder is None:
+    placeholder = await session.get(Player, placeholder_id, populate_existing=True)
+    if placeholder is None or not placeholder.is_placeholder:
         raise PlaceholderNotFoundError("Placeholder player not found")
 
     # 2. Check if claiming user already has a player profile
@@ -773,9 +860,11 @@ async def claim_invite(
         )
         target_player_id = placeholder_id
     else:
-        # --- Merge path (raises MergeConflictError if both appear in a match) ---
+        # --- Merge path (raises MergeConflictError for a duplicate match or roster player) ---
         target_player_id = existing_player["id"]
-        await merge_placeholder_into_player(session, placeholder_id, target_player_id)
+        await merge_placeholder_into_player(
+            session, placeholder_id, target_player_id, tournament_ids=tournament_ids
+        )
 
     # 3. Flip ranked status on affected matches
     flipped = await flip_ranked_status_for_resolved_matches(session, target_player_id)
@@ -798,12 +887,16 @@ async def claim_invite(
     league_result = await session.execute(league_stmt)
     affected_league_ids = [row[0] for row in league_result.all()]
 
+    if tournament_ids:
+        # A running calculation may have read these games before the claim.
+        await get_stats_queue().stage_calculation(session, "global", None)
     await session.commit()
 
     # 6. Enqueue stats recalculation (global + per league)
     try:
         queue = get_stats_queue()
-        await queue.enqueue_calculation(session, "global", None)
+        if not tournament_ids:
+            await queue.enqueue_calculation(session, "global", None)
         for league_id in affected_league_ids:
             await queue.enqueue_calculation(session, "league", league_id)
     except Exception:

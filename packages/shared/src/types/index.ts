@@ -13,6 +13,7 @@ export * from './league';
 export * from './season';
 export * from './session';
 export * from './kob';
+export * from './teamTournament';
 export * from './common';
 export * from './stats';
 export * from './game';

@@ -118,7 +118,7 @@ async def test_partner_matchups_include_both_sides_and_respect_stats_filters(
     app.include_router(router)
     app.dependency_overrides[get_db_session] = lambda: db_session
     viewer_id = viewer.id
-    app.dependency_overrides[require_verified_player] = lambda: {"player_id": viewer_id}
+    app.dependency_overrides[require_verified_player] = lambda: {"id": 1, "player_id": viewer_id}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         response = await client.get(
             f"/api/users/me/stats/partners/{partner.id}?days=30&league_id={league.id}"

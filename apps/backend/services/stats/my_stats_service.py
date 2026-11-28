@@ -29,7 +29,7 @@ from collections import Counter
 from datetime import date, timedelta
 from typing import Dict, List, Literal, Optional, Tuple
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -48,8 +48,10 @@ from backend.database.models import (
 )
 from backend.services.players.player_data import generate_player_initials
 from backend.services.leagues.season_awards_service import get_player_awards
+from backend.services.stats.calculation_service import calculate_points
 from backend.services.stats.my_stats_dates import session_day_key
 from backend.services.stats.stats_calc_data import stat_eligible_match_conditions
+from backend.services.tournaments.visibility import tournament_for_session
 from backend.utils.constants import INITIAL_ELO
 
 logger = logging.getLogger(__name__)
@@ -69,6 +71,7 @@ async def get_my_stats(
     *,
     league_id: Optional[int] = None,
     days: Optional[int] = None,
+    include_tournament_partners: bool = True,
 ) -> Optional[Dict]:
     """
     Build the full MyStatsPayload for a player.
@@ -81,6 +84,8 @@ async def get_my_stats(
         days: Optional time window. When set, overall/partners/opponents/
             elo_timeline are recomputed from raw match rows whose session
             date falls in the last ``days`` days.
+        include_tournament_partners: Include tournament games in the partner
+            rows that link to matchup details.
 
     Returns:
         Dict matching ``MyStatsPayload`` schema, or ``None`` if the player
@@ -111,14 +116,24 @@ async def get_my_stats(
         overall = await _overall_from_aggregates(session, player_id, league_id)
         peak_rating = await _peak_rating_from_aggregates(session, player_id, league_id)
         partner_ties, opponent_ties = await _ranked_relation_ties(session, player_id, league_id)
-        partners = await _partners_from_aggregates(session, player_id, league_id, partner_ties)
+        partners = None
+        if not include_tournament_partners and league_id is None:
+            partners = await _lifetime_partners_without_tournaments(session, player_id)
+        if partners is None:
+            partners = await _partners_from_aggregates(session, player_id, league_id, partner_ties)
         opponents = await _opponents_from_aggregates(session, player_id, league_id, opponent_ties)
     else:
         match_ids, overall = await _overall_from_matches(
             session, player_id, league_id, date_cutoff
         )
         peak_rating = await _peak_rating_from_match_ids(session, player_id, match_ids)
-        partners = await _relations_from_matches(session, player_id, match_ids, "partner")
+        partners = await _relations_from_matches(
+            session,
+            player_id,
+            match_ids,
+            "partner",
+            include_tournaments=include_tournament_partners,
+        )
         opponents = await _relations_from_matches(session, player_id, match_ids, "opponent")
 
     if peak_rating is None:
@@ -348,6 +363,24 @@ async def _partners_from_aggregates(
     ]
 
 
+async def _lifetime_partners_without_tournaments(
+    session: AsyncSession, player_id: int
+) -> List[Dict] | None:
+    """Use the aggregate fast path unless this player has pilot games in it."""
+    tournament = tournament_for_session(Match.session_id).exists()
+    games = (
+        select(Match.id)
+        .outerjoin(Session, Match.session_id == Session.id)
+        .where(_player_team_clause(player_id), *stat_eligible_match_conditions())
+    )
+    if await session.scalar(games.where(tournament).limit(1)) is None:
+        return None
+
+    return await _relations_from_matches(
+        session, player_id, games.where(~tournament), "partner", lifetime=True
+    )
+
+
 async def _opponents_from_aggregates(
     session: AsyncSession, player_id: int, league_id: Optional[int], ties: Counter[int]
 ) -> List[Dict]:
@@ -526,30 +559,36 @@ async def _peak_rating_from_match_ids(
 async def _relations_from_matches(
     session: AsyncSession,
     player_id: int,
-    match_ids: List[int],
+    match_ids: List[int] | Select[tuple[int]],
     role: Literal["partner", "opponent"],
+    *,
+    include_tournaments: bool = True,
+    lifetime: bool = False,
 ) -> List[Dict]:
     """Aggregate partner/opponent stats from a list of qualifying match ids.
 
-    Walks the rows in Python — the dataset is bounded by ``days`` which
-    typically yields tens-to-hundreds of matches. Avoids a complex
-    SQL pivot at the cost of a single extra query for player names.
+    Walks the relevant rows in Python and resolves player names in one query.
     """
-    if not match_ids:
+    if isinstance(match_ids, list) and not match_ids:
         return []
 
-    rows = (
-        await session.execute(
-            select(
-                Match.id,
-                Match.team1_player1_id,
-                Match.team1_player2_id,
-                Match.team2_player1_id,
-                Match.team2_player2_id,
-                Match.winner,
-            ).where(Match.id.in_(match_ids))
+    winner = Match.winner
+    if lifetime:
+        winner = case(
+            (Match.team1_score > Match.team2_score, 1),
+            (Match.team2_score > Match.team1_score, 2),
+            else_=-1,
         )
-    ).all()
+    query = select(
+        Match.team1_player1_id,
+        Match.team1_player2_id,
+        Match.team2_player1_id,
+        Match.team2_player2_id,
+        winner.label("winner"),
+    ).where(Match.id.in_(match_ids))
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
+    rows = (await session.execute(query)).all()
 
     # other_id -> [games, wins, ties]
     counter: Dict[int, List[int]] = {}
@@ -606,8 +645,16 @@ async def _relations_from_matches(
                 win_rate=win_rate,
             )
         )
-    # Sort by games desc, then win_rate desc — mirrors aggregate-table order.
-    out.sort(key=lambda r: (-r["games_played"], -r["win_rate"]))
+    if lifetime:
+
+        def global_partner_rank(row):
+            wins = row["wins"]
+            points = calculate_points(wins, row["games_played"] - wins, {})
+            return -points, -row["win_rate"]
+
+        out.sort(key=global_partner_rank)
+    else:
+        out.sort(key=lambda r: (-r["games_played"], -r["win_rate"]))
     return out
 
 
