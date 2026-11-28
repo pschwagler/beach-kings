@@ -1,0 +1,23 @@
+name: Production disk usage
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  disk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check production root filesystem
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.PROD_EC2_HOST }}
+          username: ubuntu
+          key: ${{ secrets.PROD_EC2_SSH_KEY }}
+          script: |
+            set -eu
+            used=$(df -P / | awk 'NR == 2 { sub(/%$/, "", $5); print $5 }')
+            if [ "$used" -lt 80 ]; then exit 0; fi
+            echo "Production root disk reached the 80% threshold or its usage could not be read." >&2
+            exit 1

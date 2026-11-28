@@ -19,6 +19,8 @@ services:
     restart: unless-stopped
 
   frontend:
+    logging:
+      driver: ${FRONTEND_LOG_DRIVER:-json-file}
     image: ${FRONTEND_IMAGE:-ghcr.io/pschwagler/beach-kings/frontend:latest}
     build:
       context: .

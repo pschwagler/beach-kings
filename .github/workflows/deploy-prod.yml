@@ -177,6 +177,7 @@ jobs:
             # This workflow is the production deployment contract. Exporting
             # ENV here overrides docker-compose's development-friendly local
             # default for every production service.
+            export FRONTEND_LOG_DRIVER=journald
             export ENV=production
             docker-compose -f docker-compose.yml pull frontend backend
 
@@ -248,7 +249,7 @@ jobs:
             bash deployment/verify-public-web-routes.sh https://beachleaguevb.com
 
             echo "=== Cleaning up old images ==="
-            docker image prune -f || true
+            bash deployment/cleanup-release-images.sh
 
             echo ""
             echo "=== Deploy complete ==="
