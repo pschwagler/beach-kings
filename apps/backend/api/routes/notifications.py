@@ -138,7 +138,9 @@ async def websocket_notifications(websocket: WebSocket):
         try:
             async with AsyncSessionLocal() as session:
                 user = await user_for_session_claims(session, payload)
-            return time() < expires_at and user_service.effective_moderation_status(user) == "active"
+            return (
+                time() < expires_at and user_service.effective_moderation_status(user) == "active"
+            )
         except HTTPException:
             return False
 
