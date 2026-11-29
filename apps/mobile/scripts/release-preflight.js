@@ -9,7 +9,7 @@ const EXPECTED = Object.freeze({
   bundleIdentifier: 'com.beachleague.app',
   appStoreUrl: 'https://apps.apple.com/app/id6801891670',
   displayName: 'Beach League',
-  version: '1.1.0',
+  version: '1.2.0',
   buildNumber: '1',
   googleRedirectScheme:
     'com.googleusercontent.apps.817191446075-ddkmr5ml8quamvf5258dp9tbuabfv4rc',
