@@ -86,6 +86,11 @@ async def get_authenticated_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    return await user_for_session_claims(session, payload)
+
+
+async def user_for_session_claims(session: AsyncSession, payload: dict) -> dict:
+    """Resolve verified JWT claims against the current account and session version."""
     # Get user_id from token
     user_id = payload.get("user_id")
     if user_id is None:

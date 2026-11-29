@@ -15,6 +15,10 @@ from backend.services.platform.websocket_manager import (
 )
 
 
+async def active_session():
+    return True
+
+
 @pytest_asyncio.fixture
 async def ws_manager():
     """Create a fresh WebSocket manager for each test."""
@@ -35,7 +39,7 @@ async def test_connect(ws_manager, mock_websocket):
     """Test connecting a WebSocket."""
     user_id = 1
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
 
     # Verify connection is registered
     count = await ws_manager.get_connection_count(user_id)
@@ -54,8 +58,8 @@ async def test_connect_multiple_connections(ws_manager, mock_websocket):
     ws2 = AsyncMock()
     ws2.send_text = AsyncMock()
 
-    await ws_manager.connect(user_id, ws1)
-    await ws_manager.connect(user_id, ws2)
+    await ws_manager.connect(user_id, ws1, active_session)
+    await ws_manager.connect(user_id, ws2, active_session)
 
     count = await ws_manager.get_connection_count(user_id)
     assert count == 2
@@ -66,7 +70,7 @@ async def test_disconnect(ws_manager, mock_websocket):
     """Test disconnecting a WebSocket."""
     user_id = 1
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
     assert await ws_manager.get_connection_count(user_id) == 1
 
     await ws_manager.disconnect(user_id, mock_websocket)
@@ -88,8 +92,8 @@ async def test_disconnect_multiple_connections(ws_manager):
     ws2 = AsyncMock()
     ws2.send_text = AsyncMock()
 
-    await ws_manager.connect(user_id, ws1)
-    await ws_manager.connect(user_id, ws2)
+    await ws_manager.connect(user_id, ws1, active_session)
+    await ws_manager.connect(user_id, ws2, active_session)
 
     await ws_manager.disconnect(user_id, ws1)
 
@@ -102,8 +106,8 @@ async def test_disconnect_multiple_connections(ws_manager):
 async def test_close_user_removes_and_closes_every_connection(ws_manager):
     ws1 = AsyncMock()
     ws2 = AsyncMock()
-    await ws_manager.connect(7, ws1)
-    await ws_manager.connect(7, ws2)
+    await ws_manager.connect(7, ws1, active_session)
+    await ws_manager.connect(7, ws2, active_session)
 
     closed = await ws_manager.close_user(7, reason="Account status changed")
 
@@ -119,7 +123,7 @@ async def test_send_to_user(ws_manager, mock_websocket):
     user_id = 1
     message = {"type": "notification", "notification": {"id": 1}}
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
     result = await ws_manager.send_to_user(user_id, message)
 
     assert result is True
@@ -150,8 +154,8 @@ async def test_send_to_user_multiple_connections(ws_manager):
     ws2.send_text = AsyncMock()
     message = {"type": "notification"}
 
-    await ws_manager.connect(user_id, ws1)
-    await ws_manager.connect(user_id, ws2)
+    await ws_manager.connect(user_id, ws1, active_session)
+    await ws_manager.connect(user_id, ws2, active_session)
 
     result = await ws_manager.send_to_user(user_id, message)
 
@@ -168,7 +172,7 @@ async def test_send_to_user_connection_error(ws_manager):
     ws.send_text = AsyncMock(side_effect=Exception("Connection error"))
     message = {"type": "notification"}
 
-    await ws_manager.connect(user_id, ws)
+    await ws_manager.connect(user_id, ws, active_session)
     result = await ws_manager.send_to_user(user_id, message)
 
     # Should return False if all connections fail
@@ -188,8 +192,8 @@ async def test_send_to_user_partial_failure(ws_manager):
     ws2.send_text = AsyncMock(side_effect=Exception("Connection error"))
     message = {"type": "notification"}
 
-    await ws_manager.connect(user_id, ws1)
-    await ws_manager.connect(user_id, ws2)
+    await ws_manager.connect(user_id, ws1, active_session)
+    await ws_manager.connect(user_id, ws2, active_session)
 
     result = await ws_manager.send_to_user(user_id, message)
 
@@ -206,7 +210,7 @@ async def test_update_activity(ws_manager, mock_websocket):
     """Test updating connection activity timestamp."""
     user_id = 1
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
     initial_time = ws_manager.connection_timestamps[mock_websocket]
 
     # Wait a bit
@@ -236,7 +240,7 @@ async def test_cleanup_stale_connections(ws_manager):
     ws.send_text = AsyncMock()
     ws.close = AsyncMock()
 
-    await ws_manager.connect(user_id, ws)
+    await ws_manager.connect(user_id, ws, active_session)
 
     # Manually set old timestamp
     old_time = datetime.utcnow() - timedelta(seconds=WEBSOCKET_TIMEOUT_SECONDS + 10)
@@ -255,7 +259,7 @@ async def test_cleanup_stale_connections_recent(ws_manager, mock_websocket):
     """Test that recent connections are not cleaned up."""
     user_id = 1
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
 
     # Timestamp should be recent (just set)
     await ws_manager.cleanup_stale_connections()
@@ -275,7 +279,7 @@ async def test_get_connection_count(ws_manager, mock_websocket):
     assert count == 0
 
     # Add connection
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
     count = await ws_manager.get_connection_count(user_id)
     assert count == 1
 
@@ -295,7 +299,7 @@ async def test_send_to_user_updates_activity(ws_manager, mock_websocket):
     user_id = 1
     message = {"type": "notification"}
 
-    await ws_manager.connect(user_id, mock_websocket)
+    await ws_manager.connect(user_id, mock_websocket, active_session)
     initial_time = ws_manager.connection_timestamps[mock_websocket]
 
     # Wait a bit
@@ -305,3 +309,13 @@ async def test_send_to_user_updates_activity(ws_manager, mock_websocket):
     updated_time = ws_manager.connection_timestamps[mock_websocket]
 
     assert updated_time > initial_time
+
+
+@pytest.mark.asyncio
+async def test_revoked_session_receives_no_private_message(ws_manager, mock_websocket):
+    session_check = AsyncMock(return_value=False)
+    await ws_manager.connect(1, mock_websocket, session_check)
+    assert not await ws_manager.send_to_user(1, {"type": "direct_message"})
+    mock_websocket.send_text.assert_not_awaited()
+    mock_websocket.close.assert_awaited_once()
+    assert await ws_manager.get_connection_count(1) == 0

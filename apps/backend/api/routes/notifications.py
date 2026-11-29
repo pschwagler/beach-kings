@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from datetime import datetime, timedelta
+from time import time
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from backend.database.db import AsyncSessionLocal, get_db_session
 from backend.services import auth_service, notification_service, user_service
 from backend.services.platform.websocket_manager import get_websocket_manager
-from backend.api.auth_dependencies import require_user
+from backend.api.auth_dependencies import require_user, user_for_session_claims
 from backend.models.schemas import (
     NotificationResponse,
     NotificationListResponse,
@@ -120,61 +120,52 @@ async def websocket_notifications(websocket: WebSocket):
         return
 
     token = auth_data.get("token")
-    if not token:
+    if not isinstance(token, str) or not token:
         await websocket.close(code=1008, reason="Missing authentication token")
         return
 
     # Verify token
     payload = auth_service.verify_token(token)
-    if payload is None:
+    if payload is None or type(payload.get("exp")) not in (float, int):
         await websocket.close(code=1008, reason="Invalid authentication token")
         return
 
-    # Get user_id from token
-    user_id = payload.get("user_id")
-    if user_id is None:
-        await websocket.close(code=1008, reason="Invalid token payload")
-        return
+    expires_at = payload["exp"]
 
-    async with AsyncSessionLocal() as session:
-        user = await user_service.get_user_by_id(session, user_id)
-    if user is None or user_service.effective_moderation_status(user) != "active":
+    async def session_is_active() -> bool:
+        if time() >= expires_at:
+            return False
+        try:
+            async with AsyncSessionLocal() as session:
+                user = await user_for_session_claims(session, payload)
+            return user_service.effective_moderation_status(user) == "active"
+        except HTTPException:
+            return False
+
+    if not await session_is_active():
         await websocket.close(code=1008, reason="Account unavailable")
         return
 
-    # Register connection
+    user_id = payload["user_id"]
     manager = get_websocket_manager()
-    await manager.connect(user_id, websocket)
-
+    await manager.connect(user_id, websocket, session_is_active)
     try:
-        # Keep connection alive and handle ping/pong with timeout
-        timeout_seconds = 30  # 30 seconds timeout
-        last_activity = datetime.utcnow()
-
+        next_check = time() + 30
         while True:
+            now = time()
+            if now >= expires_at or (now >= next_check and not await session_is_active()):
+                await websocket.close(code=1008, reason="Session expired")
+                break
+            if now >= next_check:
+                next_check = now + 30
             try:
-                # Wait for client message with timeout
-                data = await asyncio.wait_for(websocket.receive_text(), timeout=timeout_seconds)
-
-                # Update activity timestamp
-                last_activity = datetime.utcnow()
-                await manager.update_activity(websocket)
-
-                # Handle ping messages (client sends "ping", server responds "pong")
-                if data == "ping":
-                    await websocket.send_text("pong")
+                data = await asyncio.wait_for(websocket.receive_text(), min(30, expires_at - now))
             except asyncio.TimeoutError:
-                # Check if connection has been inactive too long
-                if datetime.utcnow() - last_activity > timedelta(seconds=timeout_seconds):
-                    logger.info(f"WebSocket timeout for user {user_id}, closing connection")
-                    await websocket.close(code=1000, reason="Connection timeout")
-                    break
-                # Send ping to check if connection is still alive
-                try:
-                    await websocket.send_text("ping")
-                except Exception:
-                    # Connection is dead, break loop
-                    break
+                await websocket.close(code=1008 if time() >= expires_at else 1000)
+                break
+            await manager.update_activity(websocket)
+            if data == "ping":
+                await websocket.send_text("pong")
     except WebSocketDisconnect:
         logger.info(f"WebSocket disconnected for user {user_id}")
     except Exception as e:

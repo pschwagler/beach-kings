@@ -8,6 +8,8 @@ from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from backend.database.models import Player
+from backend.services.social import youth_interaction_policy
 from backend.api.routes import limiter
 from backend.database.db import get_db_session
 from backend.services import data_service, placeholder_service, league_data
@@ -620,12 +622,30 @@ async def get_player_stats(
 @router.get("/api/players/{player_id}/home-courts", response_model=List[PlayerHomeCourtResponse])
 async def list_player_home_courts(
     player_id: int,
+    viewer: Optional[dict] = Depends(get_current_user_optional),
     session: AsyncSession = Depends(get_db_session),
 ):
     """List home courts for a player (public)."""
     try:
-        if await data_service.get_player_by_id(session, player_id) is None:
+        player = await data_service.get_player_by_id(session, player_id)
+        if player is None:
             raise HTTPException(status_code=404, detail="Player not found")
+        owner_id = player.get("user_id")
+        if owner_id is not None and (viewer is None or viewer["id"] != owner_id):
+            viewer_player_id = None
+            if viewer is not None:
+                viewer_player_id = await session.scalar(
+                    select(Player.id).where(Player.user_id == viewer["id"])
+                )
+            visible = await session.scalar(
+                select(
+                    youth_interaction_policy.discovery_visibility(
+                        player_id, owner_id, viewer_player_id
+                    )
+                )
+            )
+            if not visible:
+                raise HTTPException(status_code=404, detail="Player not found")
         return await data_service.get_player_home_courts(session, player_id)
     except HTTPException:
         raise
