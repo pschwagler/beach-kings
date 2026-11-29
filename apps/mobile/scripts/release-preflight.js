@@ -315,7 +315,7 @@ function verifyReleaseConfiguration({
   );
   assertOccurrences(
     project,
-    /MARKETING_VERSION = 1\.1\.0;/g,
+    /MARKETING_VERSION = 1\.2\.0;/g,
     2,
     'unexpected native marketing version',
   );
