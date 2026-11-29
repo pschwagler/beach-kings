@@ -120,7 +120,6 @@ export function useNotificationWebSocket({
           // Authenticate via first message (keeps token out of URL logs)
           ws.send(JSON.stringify({ type: 'auth', token }));
           setWsConnected(true);
-          reconnectAttemptsRef.current = 0;
 
           if (reconnectTimeoutRef.current) {
             clearTimeout(reconnectTimeoutRef.current);
@@ -131,10 +130,11 @@ export function useNotificationWebSocket({
             if (ws.readyState === WebSocket.OPEN) {
               ws.send('ping');
             }
-          }, 30000);
+          }, 20000);
         };
 
         ws.onmessage = (event) => {
+          reconnectAttemptsRef.current = 0;
           try {
             if (typeof event.data === 'string') {
               if (event.data === 'ping') {
@@ -175,7 +175,7 @@ export function useNotificationWebSocket({
           setWsConnected(false);
         };
 
-        ws.onclose = () => {
+        ws.onclose = async (event) => {
           setWsConnected(false);
 
           if (pingIntervalRef.current) {
@@ -183,7 +183,11 @@ export function useNotificationWebSocket({
             pingIntervalRef.current = null;
           }
 
-          if (!intentionalCloseRef.current && isAuthenticatedRef.current && userRef.current) {
+          if (event?.code === 1008 && !intentionalCloseRef.current && wsRef.current === ws) {
+            // An authenticated REST read rotates an expired token through the shared client.
+            await fetchUnreadCountRef.current();
+          }
+          if (wsRef.current === ws && !intentionalCloseRef.current && isAuthenticatedRef.current && userRef.current) {
             const baseDelay = 3000;
             const delay = Math.min(
               baseDelay * Math.pow(2, reconnectAttemptsRef.current),

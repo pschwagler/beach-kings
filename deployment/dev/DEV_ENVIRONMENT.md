@@ -1,6 +1,6 @@
-# Dev Environment Setup
+# Staging Environment Setup
 
-Pre-merge validation environment at `dev.beachleaguevb.com`. Mirrors prod (EC2 + Docker Compose + nginx). Deployable via manual GitHub Actions dispatch.
+Pre-merge validation environment at `dev.beachleaguevb.com`. Mirrors prod (EC2 + Docker Compose + nginx). The optional staging refresh uses a production database snapshot. Deploy through GitHub Actions.
 
 **Estimated cost**: ~$19/month (t3.small ~$15 + Elastic IP ~$3.60)
 
@@ -114,7 +114,7 @@ Apple refresh-token or revocation work exists.
 
 ## Deploying
 
-Go to **Actions > Deploy Dev > Run workflow**:
+Go to **Actions > Deploy Staging > Run workflow**:
 
 - **branch**: branch to deploy (default: `main`)
 - **refresh_db**: check to pull a fresh sanitized copy of prod data

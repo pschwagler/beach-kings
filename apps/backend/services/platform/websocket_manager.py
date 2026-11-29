@@ -8,6 +8,8 @@ to broadcast messages to specific users.
 import asyncio
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import Dict, Set, Optional
 from datetime import datetime, timedelta
 from fastapi import WebSocket
@@ -27,10 +29,13 @@ class WebSocketManager:
         self.active_connections: Dict[int, Set[WebSocket]] = {}
         # Dictionary mapping WebSocket to last activity timestamp
         self.connection_timestamps: Dict[WebSocket, datetime] = {}
+        self._session_checks: dict[WebSocket, Callable[[], Awaitable[bool]]] = {}
         # Lock for thread-safe access to connections dict
         self._lock = asyncio.Lock()
 
-    async def connect(self, user_id: int, websocket: WebSocket):
+    async def connect(
+        self, user_id: int, websocket: WebSocket, session_check: Callable[[], Awaitable[bool]]
+    ):
         """
         Register a WebSocket connection for a user.
 
@@ -42,6 +47,7 @@ class WebSocketManager:
             if user_id not in self.active_connections:
                 self.active_connections[user_id] = set()
             self.active_connections[user_id].add(websocket)
+            self._session_checks[websocket] = session_check
             self.connection_timestamps[websocket] = datetime.utcnow()
             logger.info(
                 f"WebSocket connected for user {user_id} (total connections: {len(self.active_connections[user_id])})"
@@ -61,6 +67,7 @@ class WebSocketManager:
                 # Clean up empty sets
                 if not self.active_connections[user_id]:
                     del self.active_connections[user_id]
+            self._session_checks.pop(websocket, None)
             # Remove timestamp tracking
             if websocket in self.connection_timestamps:
                 del self.connection_timestamps[websocket]
@@ -81,14 +88,20 @@ class WebSocketManager:
             if user_id not in self.active_connections:
                 return False
 
-            connections = self.active_connections[user_id].copy()
+            connections = [
+                (ws, self._session_checks[ws]) for ws in self.active_connections[user_id]
+            ]
 
         # Send to all connections (outside lock to avoid blocking)
         sent = False
         disconnected_connections = []
 
-        for websocket in connections:
+        for websocket, session_check in connections:
             try:
+                if not await session_check():
+                    await websocket.close(code=1008, reason="Session expired")
+                    disconnected_connections.append(websocket)
+                    continue
                 # Update last activity timestamp
                 async with self._lock:
                     self.connection_timestamps[websocket] = datetime.utcnow()
@@ -98,17 +111,15 @@ class WebSocketManager:
                 sent = True
             except Exception as e:
                 logger.warning(f"Error sending WebSocket message to user {user_id}: {e}")
+                # A failed validation may leave the transport open and still answering pings.
+                with suppress(Exception):
+                    await websocket.close(code=1011, reason="Delivery unavailable")
                 # Mark connection for removal
                 disconnected_connections.append(websocket)
 
         # Clean up disconnected connections
-        if disconnected_connections:
-            async with self._lock:
-                if user_id in self.active_connections:
-                    for ws in disconnected_connections:
-                        self.active_connections[user_id].discard(ws)
-                    if not self.active_connections[user_id]:
-                        del self.active_connections[user_id]
+        for websocket in disconnected_connections:
+            await self.disconnect(user_id, websocket)
 
         return sent
 
@@ -134,6 +145,7 @@ class WebSocketManager:
         async with self._lock:
             connections = tuple(self.active_connections.pop(user_id, set()))
             for websocket in connections:
+                self._session_checks.pop(websocket, None)
                 self.connection_timestamps.pop(websocket, None)
         for websocket in connections:
             try:

@@ -1,6 +1,6 @@
 # Deploy to dev environment (dev.beachleaguevb.com)
 # Manual trigger with optional prod DB snapshot restore.
-name: Deploy Dev
+name: Deploy Staging
 
 on:
   workflow_dispatch:
@@ -14,7 +14,7 @@ on:
           - "main"
           - "testflight/2026-08-16-batch-1"
       refresh_db:
-        description: "Restore fresh prod DB snapshot (sanitized)"
+        description: "Refresh staging from production data"
         required: false
         default: false
         type: boolean

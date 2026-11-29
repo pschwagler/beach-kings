@@ -4,6 +4,7 @@ Tests GET, PUT endpoints for notifications.
 """
 
 import json
+from time import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -352,14 +353,14 @@ class TestWebSocketNotifications:
         import json
 
         def fake_verify_token(token: str):
-            return {"user_id": 1}
+            return {"user_id": 1, "exp": time() + 60}
 
         from backend.services.platform.websocket_manager import get_websocket_manager
 
         manager = get_websocket_manager()
 
         # Patch connect/disconnect/update_activity to no-ops so we don't need a real manager
-        async def fake_connect(user_id, ws):
+        async def fake_connect(user_id, ws, session_check):
             pass
 
         async def fake_disconnect(user_id, ws):
@@ -389,7 +390,7 @@ class TestWebSocketNotifications:
 
     def test_websocket_rejects_suspended_account(self, monkeypatch):
         def fake_verify_token(token: str):
-            return {"user_id": 7}
+            return {"user_id": 7, "exp": time() + 60}
 
         async def fake_get_user_by_id(session, user_id):
             return {
@@ -406,3 +407,45 @@ class TestWebSocketNotifications:
             ws.send_text(json.dumps({"type": "auth", "token": "valid_token"}))
             with pytest.raises(Exception):
                 ws.receive_text()
+
+    @pytest.mark.parametrize("expires_in, version, accepted", [(60, 1, False), (0.2, 0, True)])
+    def test_session_lifetime(self, monkeypatch, expires_in, version, accepted):
+        monkeypatch.setattr(
+            auth_service,
+            "verify_token",
+            lambda _: {"user_id": 1, "sv": 0, "exp": time() + expires_in},
+        )
+
+        async def get_user(session, user_id):
+            return {"id": user_id, "session_version": version}
+
+        monkeypatch.setattr(user_service, "get_user_by_id", get_user)
+        with TestClient(app).websocket_connect("/api/ws/notifications") as ws:
+            ws.send_json({"type": "auth", "token": "test"})
+            if accepted:
+                ws.send_text("ping")
+                assert ws.receive_text() == "pong"
+            assert ws.receive()["code"] == 1008
+
+    def test_connected_socket_loses_message_access_after_password_change(self, monkeypatch):
+        from backend.services.platform.websocket_manager import get_websocket_manager
+
+        account = {"id": 31, "session_version": 0}
+        monkeypatch.setattr(
+            auth_service, "verify_token", lambda _: {"user_id": 31, "sv": 0, "exp": time() + 60}
+        )
+
+        async def get_user(session, user_id):
+            return account
+
+        monkeypatch.setattr(user_service, "get_user_by_id", get_user)
+        with TestClient(app).websocket_connect("/api/ws/notifications") as ws:
+            ws.send_json({"type": "auth", "token": "test"})
+            ws.send_text("ping")
+            assert ws.receive_text() == "pong"
+            account["session_version"] += 1
+            delivered = ws.portal.call(
+                get_websocket_manager().send_to_user, 31, {"type": "direct_message"}
+            )
+            assert not delivered
+            assert ws.receive()["code"] == 1008

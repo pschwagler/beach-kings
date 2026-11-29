@@ -15,6 +15,8 @@ Covers:
 Placeholder routes are tested in test_placeholder_crud.py and are excluded here.
 """
 
+from unittest.mock import AsyncMock, Mock
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -272,6 +274,44 @@ class TestMatchExport:
 
 class TestListPlayerHomeCourts:
     """Tests for the public home-courts listing endpoint."""
+
+    @pytest.mark.parametrize(
+        "viewer, viewer_player_id, visible",
+        [
+            (None, None, False),
+            ({"id": 9}, 90, False),
+            ({"id": 8}, 80, True),
+            ({"id": 7}, 10, True),
+        ],
+    )
+    async def test_junior_courts_follow_discovery_policy(
+        self, monkeypatch, viewer, viewer_player_id, visible
+    ):
+        from fastapi import HTTPException
+        from sqlalchemy import true
+        from backend.api.routes import players
+
+        policy = Mock(return_value=true())
+        monkeypatch.setattr(players.youth_interaction_policy, "discovery_visibility", policy)
+        monkeypatch.setattr(
+            data_service, "get_player_by_id", AsyncMock(return_value={"id": 10, "user_id": 7})
+        )
+        courts = AsyncMock(return_value=[])
+        monkeypatch.setattr(data_service, "get_player_home_courts", courts)
+        session = AsyncMock()
+        session.scalar.side_effect = [viewer_player_id, visible] if viewer else [visible]
+        if visible:
+            assert await players.list_player_home_courts(10, viewer, session) == []
+            courts.assert_awaited_once()
+        else:
+            with pytest.raises(HTTPException) as failure:
+                await players.list_player_home_courts(10, viewer, session)
+            assert failure.value.status_code == 404
+            courts.assert_not_awaited()
+        if viewer and viewer["id"] == 7:
+            policy.assert_not_called()
+        else:
+            policy.assert_called_once_with(10, 7, viewer_player_id)
 
     def test_returns_home_courts(self, monkeypatch):
         """Happy path: returns list of home courts."""

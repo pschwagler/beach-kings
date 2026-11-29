@@ -17,6 +17,8 @@ export interface UseWebSocketOptions {
   readonly onMessage?: (data: unknown) => void;
   /** Optional first frame, sent before ordinary messages or keepalives. */
   readonly initialMessage?: () => Promise<unknown>;
+  /** Recover credentials through authenticated HTTP before retrying a rejected session. */
+  readonly onAuthRejected?: () => Promise<void>;
   /** Initial reconnect delay in milliseconds. Default: 3 000. */
   readonly reconnectBaseMs?: number;
   /** Maximum reconnect delay (caps exponential backoff). Default: 30 000. */
@@ -48,6 +50,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
     enabled = true,
     onMessage,
     initialMessage,
+    onAuthRejected,
     reconnectBaseMs = 3_000,
     reconnectMaxMs = 30_000,
     pingIntervalMs = 30_000,
@@ -101,7 +104,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
       if (!mountedRef.current) return;
       const ready = () => {
         if (!mountedRef.current || socketRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
-        reconnectAttemptsRef.current = 0;
+        if (!onAuthRejected) reconnectAttemptsRef.current = 0;
         setIsConnected(true);
         pingTimerRef.current = setInterval(() => {
           if (ws.readyState === WebSocket.OPEN) ws.send(PING_PAYLOAD);
@@ -118,6 +121,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
 
     ws.onmessage = (event) => {
       if (!mountedRef.current) return;
+      reconnectAttemptsRef.current = 0;
       let parsed: unknown;
       try {
         parsed = JSON.parse(event.data as string);
@@ -141,13 +145,17 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
       // onclose will fire immediately after; reconnect logic lives there.
     };
 
-    ws.onclose = () => {
+    ws.onclose = async (event) => {
       if (!mountedRef.current) return;
       clearPingTimer();
       setIsConnected(false);
 
       if (!enabled) return;
 
+      if (event?.code === 1008 && onAuthRejected) {
+        await onAuthRejected().catch(() => {});
+        if (!mountedRef.current || socketRef.current !== ws) return;
+      }
       const backoff = Math.min(
         reconnectBaseMs * 2 ** reconnectAttemptsRef.current,
         reconnectMaxMs,
@@ -162,6 +170,7 @@ function useWebSocket(options: UseWebSocketOptions): UseWebSocketResult {
     enabled,
     onMessage,
     initialMessage,
+    onAuthRejected,
     pingIntervalMs,
     reconnectBaseMs,
     reconnectMaxMs,

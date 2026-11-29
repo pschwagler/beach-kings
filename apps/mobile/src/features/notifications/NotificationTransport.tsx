@@ -121,6 +121,8 @@ export default function NotificationTransport(): null {
     url: apiWebSocketUrl('/api/ws/notifications'),
     enabled: transportEnabled,
     onMessage: handleMessage,
+    onAuthRejected: refreshUser,
+    pingIntervalMs: 20_000,
   });
 
   useEffect(() => {

@@ -78,9 +78,9 @@ class MockWebSocket {
   }
 
   /** Simulate an unexpected connection drop (not triggered by ws.close()). */
-  simulateClose() {
+  simulateClose(code = 1006) {
     this.readyState = MockWebSocket.CLOSED;
-    if (this.onclose) this.onclose();
+    if (this.onclose) this.onclose({ code });
   }
 }
 
@@ -365,6 +365,19 @@ describe('NotificationContext — WebSocket lifecycle', () => {
 
       // A second WebSocket instance should have been created.
       expect(wsInstances).toHaveLength(2);
+    });
+
+    it('recovers an idle session through HTTP before reconnecting', async () => {
+      await renderAndFlush();
+      const ws = wsInstances[0];
+      mockGetUnreadCount.mockImplementationOnce(async () => {
+        localStorage.setItem('beach_access_token', 'rotated-token');
+        return { count: 0 };
+      });
+      await act(async () => { ws.simulateOpen(); ws.simulateClose(1008); });
+      await act(async () => { vi.advanceTimersByTime(3000); });
+      await act(async () => { wsInstances[1].simulateOpen(); });
+      expect(wsInstances[1].send).toHaveBeenCalledWith(JSON.stringify({ type: 'auth', token: 'rotated-token' }));
     });
 
     it('applies exponential backoff: second consecutive close (without open) uses 6 s delay', async () => {
