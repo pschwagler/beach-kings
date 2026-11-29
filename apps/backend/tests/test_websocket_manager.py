@@ -319,3 +319,13 @@ async def test_revoked_session_receives_no_private_message(ws_manager, mock_webs
     mock_websocket.send_text.assert_not_awaited()
     mock_websocket.close.assert_awaited_once()
     assert await ws_manager.get_connection_count(1) == 0
+
+
+@pytest.mark.asyncio
+async def test_session_check_failure_closes_transport(ws_manager, mock_websocket):
+    session_check = AsyncMock(side_effect=TimeoutError())
+    await ws_manager.connect(1, mock_websocket, session_check)
+    assert not await ws_manager.send_to_user(1, {"type": "direct_message"})
+    mock_websocket.send_text.assert_not_awaited()
+    mock_websocket.close.assert_awaited_once_with(code=1011, reason="Delivery unavailable")
+    assert await ws_manager.get_connection_count(1) == 0

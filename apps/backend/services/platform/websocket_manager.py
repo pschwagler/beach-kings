@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Awaitable, Callable
+from contextlib import suppress
 from typing import Dict, Set, Optional
 from datetime import datetime, timedelta
 from fastapi import WebSocket
@@ -110,6 +111,9 @@ class WebSocketManager:
                 sent = True
             except Exception as e:
                 logger.warning(f"Error sending WebSocket message to user {user_id}: {e}")
+                # A failed validation may leave the transport open and still answering pings.
+                with suppress(Exception):
+                    await websocket.close(code=1011, reason="Delivery unavailable")
                 # Mark connection for removal
                 disconnected_connections.append(websocket)
 
