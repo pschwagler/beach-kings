@@ -46,7 +46,7 @@
     "query-string": "$query-string"
   },
   "dependencies": {
-    "expo": "~58.1.0",
+    "expo": "~58.1.1",
     "patch-package": "^8.0.1",
     "query-string": "10.0.0",
     "react": "19.3.0",

@@ -9,7 +9,6 @@ from sqlalchemy import (
     Date,
     DateTime,
     ForeignKey,
-    UniqueConstraint,
     CheckConstraint,
     Index,
 )
@@ -194,11 +193,10 @@ class Player(Base):
     created_placeholders = relationship(
         "Player", foreign_keys=[created_by_player_id], back_populates="created_by"
     )
-    invite = relationship(
+    invites = relationship(
         "PlayerInvite",
         foreign_keys="PlayerInvite.player_id",
         back_populates="player",
-        uselist=False,
     )
     home_courts = relationship(
         "PlayerHomeCourt", back_populates="player", cascade="all, delete-orphan"
@@ -238,14 +236,19 @@ class PlayerInvite(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     # Relationships
-    player = relationship("Player", foreign_keys=[player_id], back_populates="invite")
+    player = relationship("Player", foreign_keys=[player_id], back_populates="invites")
     creator = relationship("Player", foreign_keys=[created_by_player_id])
     claimed_by_user = relationship("User", foreign_keys=[claimed_by_user_id])
 
     __table_args__ = (
-        UniqueConstraint("player_id", name="uq_player_invites_player"),
         CheckConstraint("status IN ('pending', 'claimed')", name="ck_player_invites_status"),
         Index("idx_player_invites_token", "invite_token", unique=True),
-        Index("idx_player_invites_player", "player_id", unique=True),
+        Index(
+            "idx_player_invites_pending_player",
+            "player_id",
+            unique=True,
+            postgresql_where=status == "pending",
+            sqlite_where=status == "pending",
+        ),
         Index("idx_player_invites_created_by", "created_by_player_id"),
     )

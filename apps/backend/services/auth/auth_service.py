@@ -2,6 +2,7 @@
 Authentication service for password hashing, JWT tokens, and SMS verification.
 """
 
+import asyncio
 import hashlib
 import hmac
 import logging
@@ -19,6 +20,7 @@ from backend.services.auth.jwt_service import JWTError
 from backend.services.auth.jwt_service import ExpiredSignatureError
 from phonenumbers import NumberParseException, PhoneNumberFormat
 from sqlalchemy.ext.asyncio import AsyncSession
+from twilio.base.exceptions import TwilioRestException
 from twilio.rest import Client
 
 from backend.services import settings_service
@@ -579,13 +581,13 @@ async def send_sms_verification(session: AsyncSession, phone_number: str, code: 
         code: Verification code to send
 
     Returns:
-        True if SMS sent successfully, False otherwise
+        True if Twilio accepts the text, False if submission fails.
     """
     # Check if SMS is disabled (database setting first, then env var)
     enable_sms = await is_sms_enabled(session)
     if not enable_sms:
         logger.info("SMS delivery disabled; verification delivery skipped")
-        return True  # Return True to not break the flow, but log that SMS was skipped
+        return os.getenv("ENV", "development").lower() not in DEPLOYED_ENVIRONMENTS
 
     if not all([TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_PHONE_NUMBER]):
         logger.error("Verification SMS provider is not configured")
@@ -594,15 +596,28 @@ async def send_sms_verification(session: AsyncSession, phone_number: str, code: 
     try:
         client = Client(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN)
 
-        client.messages.create(
+        message = await asyncio.to_thread(
+            client.messages.create,
             body=f"{APP_NAME}: Your verification code is: {code}",
             from_=TWILIO_PHONE_NUMBER,
             to=phone_number,
         )
 
+        if message.status in ("failed", "undelivered", "canceled"):
+            logger.warning(
+                "Verification SMS rejected at submission provider_code=%s", message.error_code
+            )
+            return False
         logger.info("Verification SMS accepted by provider")
         return True
 
+    except TwilioRestException as exc:
+        logger.warning(
+            "Verification SMS provider rejected request http_status=%s provider_code=%s",
+            exc.status,
+            exc.code,
+        )
+        return False
     except Exception as exc:
         logger.error(
             "Verification SMS provider request failed error_code=%s",

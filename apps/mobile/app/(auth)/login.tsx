@@ -1,3 +1,4 @@
+import { useFeatureFlag } from '@/features/feature-flags/queries';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -47,6 +48,7 @@ export default function LoginScreen(): React.ReactNode {
   const appleFg = isDark
     ? palette.textDefault
     : thirdPartyColors.apple.lightForeground;
+  const { enabled: phoneEnabled } = useFeatureFlag('phone_auth');
   const router = useRouter();
 
   const passwordRef = useRef<TextInput>(null);
@@ -170,7 +172,7 @@ export default function LoginScreen(): React.ReactNode {
             </AppText>
           </View>
 
-          {phoneLogin ? <PhoneLoginForm onCancel={() => setPhoneLogin(false)} /> : <View className="bg-surface rounded-card p-lg gap-md">
+          {phoneEnabled && phoneLogin ? <PhoneLoginForm onCancel={() => setPhoneLogin(false)} /> : <View className="bg-surface rounded-card p-lg gap-md">
             <View>
               <Controller
                 control={control}
@@ -237,8 +239,8 @@ export default function LoginScreen(): React.ReactNode {
               disabled={isSubmitting}
               loading={isSubmitting}
             />
-            <Button title="Log in with phone" variant="ghost" disabled={isSubmitting}
-              onPress={() => setPhoneLogin(true)} />
+            {phoneEnabled && <Button title="Log in with phone" variant="ghost" disabled={isSubmitting}
+              onPress={() => setPhoneLogin(true)} />}
           </View>}
 
           <View className="flex-row items-center my-md">

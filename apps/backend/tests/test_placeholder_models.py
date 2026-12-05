@@ -321,16 +321,15 @@ async def test_invite_status_check_constraint_in_model():
 
 @pytest.mark.asyncio
 async def test_player_invite_relationship(db_session, placeholder_player):
-    """Player.invite relationship returns the associated invite."""
+    """Player.invites includes the associated invite."""
     player, invite = placeholder_player
 
     result = await db_session.execute(select(Player).where(Player.id == player.id))
     loaded_player = result.scalar_one()
     # Eagerly load the relationship
-    await db_session.refresh(loaded_player, ["invite"])
+    await db_session.refresh(loaded_player, ["invites"])
 
-    assert loaded_player.invite is not None
-    assert loaded_player.invite.invite_token == invite.invite_token
+    assert [item.invite_token for item in loaded_player.invites] == [invite.invite_token]
 
 
 @pytest.mark.asyncio

@@ -14,6 +14,7 @@
  * Wireframe ref: settings.html + settings-account.html (merged)
  */
 
+import { useFeatureFlag } from '@/features/feature-flags/queries';
 import React, { useCallback, useState } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -179,6 +180,7 @@ function ConnectButton({ onPress, provider, loading = false, testID }: ConnectBu
 // ---------------------------------------------------------------------------
 
 export default function SettingsScreen(): React.ReactNode {
+  const { enabled: phoneEnabled } = useFeatureFlag('phone_auth');
   const router = useRouter();
   const { user, logout } = useAuth();
   const { isDark, themeMode } = useTheme();
@@ -357,13 +359,13 @@ export default function SettingsScreen(): React.ReactNode {
               onPress={handleChangePassword}
             />
           )}
-          <SettingsRow
+          {(phoneEnabled || phone != null) && <SettingsRow
             testID="settings-row-phone"
             label="Phone Number"
             value={phone != null ? maskPhone(phone) : 'Not set'}
             valueColor={phone == null ? 'text-brand-teal' : undefined}
             onPress={handlePhonePress}
-          />
+          />}
         </View>
 
         <SectionLabel title="Connected Accounts" />

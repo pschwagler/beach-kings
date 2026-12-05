@@ -6,8 +6,9 @@
  */
 
 import React from 'react';
-import { render, fireEvent, waitFor } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { render as renderScreen, fireEvent, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Alert, Linking } from 'react-native';
 
 const mockReplace = jest.fn();
 const mockPush = jest.fn();
@@ -18,10 +19,13 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({ token: 'abc123' }),
 }));
 
+const mockStartInviteAuth = jest.fn();
 const mockIsAuthenticated = { value: true };
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     isAuthenticated: mockIsAuthenticated.value,
+    user: mockIsAuthenticated.value ? { id: 12, email: 'recipient@example.com' } : null,
+    startInviteAuth: mockStartInviteAuth,
   }),
 }));
 
@@ -46,6 +50,7 @@ jest.mock('@/utils/haptics', () => ({
 }));
 
 jest.spyOn(Alert, 'alert');
+jest.mock('@/lib/publicUrls', () => ({ PUBLIC_WEB_ORIGIN: 'https://beachleaguevb.com' }));
 
 import InviteClaimScreen from '../../../../app/(stack)/invite/[token]';
 import { hapticSuccess } from '@/utils/haptics';
@@ -61,6 +66,11 @@ const baseInvite = {
   league_names: ['Summer League 2025'],
   status: 'pending',
 };
+
+function render(screen: React.ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+  return renderScreen(<QueryClientProvider client={client}>{screen}</QueryClientProvider>);
+}
 
 describe('InviteClaimScreen', () => {
   beforeEach(() => {
@@ -101,23 +111,10 @@ describe('InviteClaimScreen', () => {
     });
   });
 
-  it('renders one match card per match in the response', async () => {
-    mockGetInviteDetails.mockResolvedValue({ ...baseInvite, match_count: 4 });
-    const { getByTestId } = render(<InviteClaimScreen />);
-    await waitFor(() => {
-      // All 4 placeholder cards should be present by testID
-      for (let i = 0; i < 4; i++) {
-        expect(getByTestId(`invite-match-card-${i}`)).toBeTruthy();
-      }
-    });
-  });
-
-  it('renders zero match cards when match_count is 0', async () => {
+  it('can claim a profile before the first game', async () => {
     mockGetInviteDetails.mockResolvedValue({ ...baseInvite, match_count: 0 });
-    const { queryByTestId } = render(<InviteClaimScreen />);
-    await waitFor(() => {
-      expect(queryByTestId('invite-match-card-0')).toBeNull();
-    });
+    const { getByLabelText } = render(<InviteClaimScreen />);
+    await waitFor(() => expect(getByLabelText('Claim My Profile')).toBeTruthy());
   });
 
   it('renders league names', async () => {
@@ -248,20 +245,30 @@ describe('InviteClaimScreen', () => {
 
   // ── Unauthenticated ───────────────────────────────────────────────────────
 
-  it('renders "Sign Up to Claim" when not authenticated', async () => {
+  it.each([['Create an account', 'signup'], ['Log in', 'login']])('keeps the invite for %s', async (label, mode) => {
+    mockIsAuthenticated.value = false;
+    const screen = render(<InviteClaimScreen />);
+    fireEvent.press(await screen.findByLabelText(label));
+    expect(mockStartInviteAuth).toHaveBeenCalledWith('abc123', mode);
+    expect(mockClaimInvite).not.toHaveBeenCalled();
+  });
+
+  it('renders "Continue in Browser" when not authenticated', async () => {
     mockIsAuthenticated.value = false;
     const { getByLabelText } = render(<InviteClaimScreen />);
     await waitFor(() => {
-      expect(getByLabelText('Sign Up to Claim')).toBeTruthy();
+      expect(getByLabelText('Continue in Browser')).toBeTruthy();
     });
   });
 
-  it('navigates to signup when not authenticated and presses button', async () => {
+  it('opens the same invite in the browser to preserve it through signup', async () => {
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     mockIsAuthenticated.value = false;
     const { getByLabelText } = render(<InviteClaimScreen />);
-    await waitFor(() => expect(getByLabelText('Sign Up to Claim')).toBeTruthy());
-    fireEvent.press(getByLabelText('Sign Up to Claim'));
-    expect(mockPush).toHaveBeenCalledWith('/(auth)/signup');
+    await waitFor(() => expect(getByLabelText('Continue in Browser')).toBeTruthy());
+    fireEvent.press(getByLabelText('Continue in Browser'));
+    expect(open).toHaveBeenCalledWith('https://beachleaguevb.com/invite/abc123');
+    open.mockRestore();
   });
 
   // ── Error states ──────────────────────────────────────────────────────────
@@ -274,6 +281,21 @@ describe('InviteClaimScreen', () => {
     await waitFor(() => {
       expect(getByText('Invite not found')).toBeTruthy();
     });
+  });
+
+  it('can retry loading details after a connection failure', async () => {
+    mockGetInviteDetails.mockRejectedValueOnce(new Error('Network error'));
+    const screen = render(<InviteClaimScreen />);
+    fireEvent.press(await screen.findByLabelText('Try Again'));
+    expect(await screen.findByLabelText('Claim My Games')).toBeTruthy();
+  });
+
+  it('explains why the signed-in account cannot claim conflicting games', async () => {
+    const message = 'Your account already appears in one of these games.';
+    mockClaimInvite.mockRejectedValueOnce({ response: { status: 409, data: { detail: message } } });
+    const screen = render(<InviteClaimScreen />);
+    fireEvent.press(await screen.findByLabelText('Claim My Games'));
+    expect(await screen.findByText(message)).toBeTruthy();
   });
 
   it('shows already claimed message when status is claimed', async () => {

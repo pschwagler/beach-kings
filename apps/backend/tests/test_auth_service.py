@@ -6,7 +6,8 @@ and Apple ID token verification.
 
 import pytest
 from fastapi import HTTPException
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
+from twilio.base.exceptions import TwilioRestException
 from datetime import timedelta
 from backend.services import auth_service
 
@@ -492,3 +493,27 @@ class TestGoogleIdTokenVerification:
             pytest.raises(auth_service.ProviderAudienceError),
         ):
             auth_service.verify_google_id_token("wrong_audience_token")
+
+
+@pytest.mark.asyncio
+async def test_sms_provider_error_keeps_numeric_code_in_logs(monkeypatch, caplog):
+    for name in ("TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_PHONE_NUMBER"):
+        monkeypatch.setattr(auth_service, name, "configured")
+    monkeypatch.setattr(auth_service, "is_sms_enabled", AsyncMock(return_value=True))
+    client = Mock()
+    client.messages.create.side_effect = TwilioRestException(
+        status=401, uri="/Messages.json", msg="private provider details", code=20003
+    )
+    monkeypatch.setattr(auth_service, "Client", Mock(return_value=client))
+
+    assert not await auth_service.send_sms_verification(AsyncMock(), "+12025550101", "123456")
+    assert "http_status=401 provider_code=20003" in caplog.text
+    assert "private provider details" not in caplog.text
+    assert "123456" not in caplog.text
+
+
+@pytest.mark.asyncio
+async def test_disabled_sms_cannot_report_production_delivery(monkeypatch):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setattr(auth_service, "is_sms_enabled", AsyncMock(return_value=False))
+    assert not await auth_service.send_sms_verification(AsyncMock(), "+12025550101", "123456")

@@ -13,86 +13,24 @@ import {
   ActivityIndicator,
   ScrollView,
   Pressable,
+  Linking,
 } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, TopNav, CheckCircleIcon } from '@/components/ui';
-import { api } from '@/lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { playerInviteDetails, useClaimPlayerInvite } from '@/features/player-invites/queries';
+import { getApiResponseErrorMessage } from '@/lib/apiError';
 import { routes } from '@/lib/navigation';
+import { PUBLIC_WEB_ORIGIN } from '@/lib/publicUrls';
 import { hapticLight, hapticSuccess } from '@/utils/haptics';
 import { usePaletteColors } from '@/theme/usePaletteColors';
-
-/**
- * Shape returned by GET /api/invites/:token.
- *
- * TODO: When the backend expands InviteDetailsResponse to include:
- *   - matches: Array<{ id, date, league_name, partner_name, opponent_names, score? }>
- *   - inherited_rating: number
- *   - wins: number / losses: number
- * remove the match-placeholder cards and the TODO below, and render real data.
- * Backend endpoint: apps/backend/api/routes/players.py → get_invite_details
- * Backend schema: apps/backend/models/schemas/ → InviteDetailsResponse
- */
-interface InviteDetails {
-  readonly inviter_name: string;
-  readonly placeholder_name: string;
-  readonly match_count: number;
-  readonly league_names: readonly string[];
-  readonly status: string;
-  /**
-   * Optional rating the user will inherit. Not yet returned by the backend.
-   * Rendered only when present.
-   */
-  readonly inherited_rating?: number;
-}
-
-type ScreenState = 'loading' | 'loaded' | 'error' | 'claimed_success';
 
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
-
-/**
- * Placeholder match card shown when the backend only returns `match_count`.
- *
- * TODO: Replace with real match data once the backend expands the invite
- * details endpoint to include `matches` array.
- * Ref: apps/backend/api/routes/players.py → get_invite_details
- */
-function PlaceholderMatchCard({
-  index,
-}: {
-  readonly index: number;
-}): React.ReactNode {
-  return (
-    <View
-      testID={`invite-match-card-${index}`}
-      className="bg-surface rounded-card p-md mb-sm border border-divider"
-    >
-      <View className="flex-row justify-between items-center mb-xs">
-        <AppText className="text-footnote font-semibold text-muted">
-          Match #{index + 1}
-        </AppText>
-      </View>
-      <View className="flex-row items-center justify-between">
-        <View className="flex-1">
-          <AppText className="text-caption font-bold text-accent">
-            You
-          </AppText>
-          <AppText className="text-caption text-muted">Partner —</AppText>
-        </View>
-        <AppText className="text-title3 font-bold text-default mx-sm">
-          — : —
-        </AppText>
-        <View className="flex-1 items-end">
-          <AppText className="text-caption text-muted">Opponents</AppText>
-        </View>
-      </View>
-    </View>
-  );
-}
 
 /**
  * Teal callout shown when the invite carries an inherited rating.
@@ -147,67 +85,44 @@ function InheritedRatingCallout({
 
 export default function InviteClaimScreen(): React.ReactNode {
   const { token } = useLocalSearchParams<{ token: string }>();
-  const { isAuthenticated } = useAuth();
+  return <InviteClaim key={token} token={token} />;
+}
+
+function InviteClaim({ token }: { token: string }): React.ReactNode {
+  const { isAuthenticated, startInviteAuth, user } = useAuth();
   const router = useRouter();
   const palette = usePaletteColors();
 
-  const [invite, setInvite] = useState<InviteDetails | null>(null);
-  const [screenState, setScreenState] = useState<ScreenState>('loading');
-  const [errorMessage, setErrorMessage] = useState('');
-  const [isClaiming, setIsClaiming] = useState(false);
-
-  useEffect(() => {
-    if (!token) return;
-    let cancelled = false;
-
-    api
-      .getInviteDetails(token)
-      .then((data) => {
-        if (!cancelled) {
-          setInvite(data);
-          setScreenState('loaded');
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          const status = err?.response?.status;
-          setErrorMessage(
-            status === 404
-              ? 'This invite was not found or has expired.'
-              : 'Failed to load invite details.',
-          );
-          setScreenState('error');
-        }
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [token]);
-
-  // Trigger success haptic once when transitioning to claimed_success.
-  useEffect(() => {
-    if (screenState === 'claimed_success') {
-      void hapticSuccess();
-    }
-  }, [screenState]);
+  const details = useQuery(playerInviteDetails(token));
+  const invite = details.data;
+  const { mutateAsync: claim, isPending: isClaiming, isSuccess: claimed } = useClaimPlayerInvite();
+  const [claimError, setClaimError] = useState('');
+  const detailStatus = (details.error as { response?: { status: number } } | null)?.response?.status;
+  const missingInvite = !token || detailStatus === 404;
 
   const handleClaim = useCallback(async () => {
-    if (!token) return;
-    setIsClaiming(true);
+    if (!token || !user || isClaiming) return;
+    setClaimError('');
     try {
-      await api.claimInvite(token);
-      setScreenState('claimed_success');
+      await claim({ token, userId: user.id });
+      void hapticSuccess();
+    } catch (err) {
+      const status = (err as { response?: { status: number } })?.response?.status;
+      const message = getApiResponseErrorMessage(err, 'Couldn’t claim this invite. Please try again.');
+      if (status === 404 || (status === 400 && message === 'Invite has already been claimed')) {
+        void details.refetch();
+      }
+      setClaimError(status === 409 ? message : 'Couldn’t claim this invite. Please try again.');
+    }
+  }, [claim, details.refetch, isClaiming, token, user]);
+
+  const handleContinue = useCallback(async () => {
+    try {
+      await Linking.openURL(`${PUBLIC_WEB_ORIGIN}/invite/${encodeURIComponent(token)}`);
     } catch {
-      Alert.alert('Error', 'Failed to claim invite. Please try again.');
-    } finally {
-      setIsClaiming(false);
+      Alert.alert('Couldn’t open the browser', 'Try opening the original invite link again.');
     }
   }, [token]);
-
-  const handleSignUp = useCallback(() => {
-    router.push(routes.signup());
-  }, [router]);
 
   const handleSkip = useCallback(() => {
     void hapticLight();
@@ -218,15 +133,12 @@ export default function InviteClaimScreen(): React.ReactNode {
         style: 'destructive',
         onPress: () => {
           // Navigate back if there is history, otherwise go home.
-          try {
-            router.back();
-          } catch {
-            router.replace(routes.home());
-          }
+          if (router.canGoBack()) router.back();
+          else router.replace(isAuthenticated ? routes.home() : routes.welcome());
         },
       },
     ]);
-  }, [router]);
+  }, [isAuthenticated, router]);
 
   const handleGetStarted = useCallback(() => {
     router.replace(routes.home());
@@ -239,7 +151,7 @@ export default function InviteClaimScreen(): React.ReactNode {
       <TopNav title="Claim Your Games" showBack />
 
       {/* Loading */}
-      {screenState === 'loading' && (
+      {token && details.isPending && (
         <View
           testID="invite-loading"
           className="flex-1 items-center justify-center px-lg"
@@ -252,35 +164,41 @@ export default function InviteClaimScreen(): React.ReactNode {
       )}
 
       {/* Error */}
-      {screenState === 'error' && (
+      {!claimed && (missingInvite || (details.isError && !invite)) && (
         <View className="flex-1 items-center justify-center px-lg gap-md">
           <View className="w-20 h-20 rounded-full bg-danger-tint border-2 border-danger items-center justify-center mb-sm">
             <AppText className="text-3xl font-bold text-danger">!</AppText>
           </View>
           <AppText className="text-title2 font-bold text-default text-center">
-            Invite not found
+            {missingInvite ? 'Invite not found' : 'Couldn’t load your invite'}
           </AppText>
           <AppText className="text-body text-muted text-center">
-            {errorMessage}
+            {missingInvite
+              ? 'Ask the player who invited you to share your link again.'
+              : 'Check your connection and try again.'}
           </AppText>
+          {!missingInvite && (
+            <>
+              <Button title="Try Again" onPress={() => void details.refetch()} />
+              <Button title="Continue in Browser" variant="ghost" onPress={handleContinue} />
+            </>
+          )}
         </View>
       )}
 
       {/* Loaded — review state */}
-      {screenState === 'loaded' && invite && (
+      {!claimed && !missingInvite && invite && (
         <ScrollView
           contentContainerStyle={{ paddingBottom: 32 }}
           showsVerticalScrollIndicator={false}
         >
           {/* Welcome header */}
-          <View className="bg-surface px-lg py-xl items-center border-b border-divider">
+          {!isClaimed && <View className="bg-surface px-lg py-xl items-center border-b border-divider">
             <AppText className="text-title2 font-bold text-default text-center mb-xs">
               Welcome to Beach League!
             </AppText>
             <AppText className="text-body text-muted text-center mb-sm">
-              {invite.inviter_name} recorded games with you as{' '}
-              {invite.placeholder_name}. Claim them to start tracking your
-              stats.
+              {invite.inviter_name} added you as {invite.placeholder_name} on Beach League.
             </AppText>
             {invite.league_names.length > 0 && (
               <View className="flex-row items-center gap-xs mt-xs px-md py-xs rounded-full bg-info-tint">
@@ -292,7 +210,7 @@ export default function InviteClaimScreen(): React.ReactNode {
                 </AppText>
               </View>
             )}
-          </View>
+          </View>}
 
           <View className="px-lg pt-md">
             {isClaimed ? (
@@ -302,14 +220,13 @@ export default function InviteClaimScreen(): React.ReactNode {
                   This invite has already been claimed
                 </AppText>
                 <AppText className="text-body text-muted text-center">
-                  The invite from {invite.inviter_name} for{' '}
-                  {invite.placeholder_name} has already been used.
+                  This player profile has been linked to an account.
                 </AppText>
               </View>
             ) : (
               <>
                 {/* Claim summary count */}
-                <View className="flex-row items-center gap-md p-md mb-md bg-warning-tint rounded-card border border-warning">
+                {invite.match_count > 0 && <View className="flex-row items-center gap-md p-md mb-md bg-warning-tint rounded-card border border-warning">
                   <AppText
                     family="display"
                     className="text-4xl font-bold text-accent leading-none"
@@ -325,7 +242,7 @@ export default function InviteClaimScreen(): React.ReactNode {
                       Ready to link to your account
                     </AppText>
                   </View>
-                </View>
+                </View>}
 
                 {/* Inherited rating callout — only when field is present in API response */}
                 {invite.inherited_rating != null && (
@@ -335,32 +252,25 @@ export default function InviteClaimScreen(): React.ReactNode {
                   />
                 )}
 
-                {/* Match cards section */}
-                <AppText className="text-footnote font-bold text-default mb-sm mt-xs">
-                  Your Games
-                </AppText>
-
-                {/*
-                 * TODO: Replace placeholder cards with real match data once the backend
-                 * expands InviteDetailsResponse to include a `matches` array.
-                 * Backend: apps/backend/api/routes/players.py → get_invite_details
-                 * Schema:  apps/backend/models/schemas/ → InviteDetailsResponse
-                 */}
-                {Array.from({ length: invite.match_count }, (_, i) => (
-                  <PlaceholderMatchCard key={i} index={i} />
-                ))}
-
                 {/* Actions */}
                 <View className="mt-md gap-sm">
+                  {claimError ? <AppText accessibilityRole="alert" className="text-danger">{claimError}</AppText> : null}
                   {isAuthenticated ? (
+                    <>
+                    {user?.email && <AppText className="text-footnote text-muted">Signed in as {user.email}</AppText>}
                     <Button
-                      title="Claim My Games"
+                      title={invite.match_count ? "Claim My Games" : "Claim My Profile"}
                       onPress={handleClaim}
                       disabled={isClaiming}
                       loading={isClaiming}
                     />
+                    </>
                   ) : (
-                    <Button title="Sign Up to Claim" onPress={handleSignUp} />
+                    <>
+                      <Button title="Create an account" onPress={() => startInviteAuth(token, 'signup')} />
+                      <Button title="Log in" variant="secondary" onPress={() => startInviteAuth(token, 'login')} />
+                      <Button title="Continue in Browser" variant="ghost" onPress={handleContinue} />
+                    </>
                   )}
 
                   {/* "Not me" secondary CTA */}
@@ -382,7 +292,7 @@ export default function InviteClaimScreen(): React.ReactNode {
       )}
 
       {/* Success */}
-      {screenState === 'claimed_success' && (
+      {claimed && (
         <ScrollView
           contentContainerStyle={{ flexGrow: 1 }}
           showsVerticalScrollIndicator={false}
@@ -414,8 +324,7 @@ export default function InviteClaimScreen(): React.ReactNode {
 
             {/* Body */}
             <AppText className="text-body text-muted text-center max-w-[300px]">
-              Your game history and rating have been merged into your account.
-              Welcome to the league.
+              Your player profile is linked. Your games will appear in your account.
             </AppText>
 
             {/* CTA */}

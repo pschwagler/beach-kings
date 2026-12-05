@@ -3,6 +3,11 @@
  * 3-step flow with method toggle: email (default) or phone → OTP → new password.
  */
 
+let mockPhoneEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
+}));
+
 import React from 'react';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { Alert, KeyboardAvoidingView } from 'react-native';

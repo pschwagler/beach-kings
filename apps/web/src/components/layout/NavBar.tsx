@@ -24,6 +24,7 @@ interface NavBarProps {
   userLeagues?: League[];
   onLeaguesMenuClick?: (action: string, leagueId?: number | null) => void;
   onPlayersClick?: () => void;
+  showAppDownload?: boolean;
 }
 
 export default function NavBar({
@@ -37,6 +38,7 @@ export default function NavBar({
   userLeagues = [],
   onLeaguesMenuClick,
   onPlayersClick,
+  showAppDownload = true,
 }: NavBarProps) {
   const router = useRouter();
   const { isAuthenticated } = useAuth();
@@ -84,11 +86,11 @@ export default function NavBar({
 
   return (
     <nav className="navbar" aria-label="Site navigation" data-nextjs-scroll-focus-boundary>
-      <a className="app-download-banner" href="https://apps.apple.com/app/id6801891670" target="_blank" rel="noopener noreferrer">
+      {showAppDownload && <a className="app-download-banner" href="https://apps.apple.com/app/id6801891670" target="_blank" rel="noopener noreferrer">
         <span>Beach League for iPhone</span>
         <span className="app-download-detail">Your next game, in your pocket.</span>
         <strong>Download on iOS <span aria-hidden="true">↗</span></strong>
-      </a>
+      </a>}
       <div className="navbar-container">
         <div className="navbar-left">
           <button

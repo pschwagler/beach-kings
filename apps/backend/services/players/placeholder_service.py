@@ -293,6 +293,10 @@ async def delete_placeholder(
         ValueError: If player not found or not a placeholder
         PermissionError: If creator_player_id doesn't match
     """
+    from backend.services.stats.stats_calc_data import lock_stats_player_references
+
+    # Share lock ordering with claim_invite before touching matches or invites.
+    await lock_stats_player_references(session, merging=True)
     # Verify placeholder exists and is owned by the caller
     result = await session.execute(
         select(Player)
@@ -535,6 +539,17 @@ async def get_invite_details(
 
     invite, placeholder = row
 
+    # A completed invite points at the claimant, whose other matches and
+    # memberships do not belong in the public invite preview.
+    if invite.status == InviteStatus.CLAIMED.value:
+        return InviteDetailsResponse(
+            inviter_name="",
+            placeholder_name="",
+            match_count=0,
+            league_names=[],
+            status=invite.status,
+        )
+
     # Resolve inviter name
     inviter_name = "Unknown"
     if invite.created_by_player_id:
@@ -593,6 +608,8 @@ async def merge_placeholder_into_player(
     Raises:
         MergeConflictError: If a match or tournament contains both players
     """
+    from backend.services.players.user_service import delete_player_stats
+
     if tournament_ids is None:
         tournament_ids = await _lock_tournaments_for_player(session, placeholder_id)
     if tournament_ids:
@@ -713,6 +730,10 @@ async def merge_placeholder_into_player(
                 .values(player_id=target_player_id, role="member")
             )
 
+    # Computed stats reference both players in a pairing. The post-claim
+    # recalculation rebuilds them from the matches transferred above.
+    await delete_player_stats(session, placeholder_id)
+
     # 6. Repoint invite records to target player (preserves audit trail
     #    before CASCADE would delete them) and delete placeholder
     await session.execute(
@@ -720,11 +741,6 @@ async def merge_placeholder_into_player(
         .where(PlayerInvite.player_id == placeholder_id)
         .values(player_id=target_player_id)
     )
-    if tournament_ids:
-        from backend.services.players.user_service import delete_player_stats
-
-        # Completed placeholder games can still have derived, non-rating stats.
-        await delete_player_stats(session, placeholder_id)
     await session.execute(delete(Player).where(Player.id == placeholder_id))
 
     logger.info(
@@ -824,17 +840,28 @@ async def claim_invite(
         PlaceholderNotFoundError: If placeholder player not found
     """
     from backend.services import data_service, notification_service
+    from backend.services.stats.stats_calc_data import lock_stats_player_references
     from backend.services.stats.stats_queue import get_stats_queue
     from backend.utils.datetime_utils import utcnow
 
-    # 1. Look up invite by token
+    # Serialize changes to player identity with stats rebuilds and other claims.
+    # Two teammates claiming together must see each other's updated ranked state.
+    await lock_stats_player_references(session, merging=True)
+
+    # Recheck ownership after any in-flight claim of this same link commits.
     invite_result = await session.execute(
-        select(PlayerInvite).where(PlayerInvite.invite_token == token)
+        select(PlayerInvite).where(PlayerInvite.invite_token == token).with_for_update()
     )
     invite = invite_result.scalar_one_or_none()
     if invite is None:
         raise InviteNotFoundError("Invite not found")
     if invite.status == InviteStatus.CLAIMED.value:
+        if invite.claimed_by_user_id == claiming_user_id:
+            return ClaimInviteResponse(
+                success=True,
+                message="Your account has already claimed this invite.",
+                player_id=invite.player_id,
+            )
         raise InviteAlreadyClaimedError("Invite has already been claimed")
 
     placeholder_id = invite.player_id
@@ -857,6 +884,11 @@ async def claim_invite(
             update(Player)
             .where(Player.id == placeholder_id)
             .values(user_id=claiming_user_id, is_placeholder=False)
+        )
+        await session.execute(
+            update(LeagueMember)
+            .where(LeagueMember.player_id == placeholder_id, LeagueMember.role == "placeholder")
+            .values(role="member")
         )
         target_player_id = placeholder_id
     else:
@@ -887,20 +919,13 @@ async def claim_invite(
     league_result = await session.execute(league_stmt)
     affected_league_ids = [row[0] for row in league_result.all()]
 
-    if tournament_ids:
-        # A running calculation may have read these games before the claim.
-        await get_stats_queue().stage_calculation(session, "global", None)
+    # Persist the required rebuild with the merge. A running rebuild needs
+    # a follow-up job even if it finishes just after this claim.
+    queue = get_stats_queue()
+    await queue.stage_calculation(session, "global", None)
+    for league_id in sorted(affected_league_ids):
+        await queue.stage_calculation(session, "league", league_id)
     await session.commit()
-
-    # 6. Enqueue stats recalculation (global + per league)
-    try:
-        queue = get_stats_queue()
-        if not tournament_ids:
-            await queue.enqueue_calculation(session, "global", None)
-        for league_id in affected_league_ids:
-            await queue.enqueue_calculation(session, "league", league_id)
-    except Exception:
-        logger.warning("Failed to enqueue stats recalc after claim", exc_info=True)
 
     # 7. Notify the invite creator
     if invite.created_by_player_id:

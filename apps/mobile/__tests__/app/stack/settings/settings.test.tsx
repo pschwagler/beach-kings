@@ -19,6 +19,11 @@
  *   - OAuth users: password row hidden
  */
 
+let mockPhoneEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
+}));
+
 import React from 'react';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
 

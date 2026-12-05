@@ -74,25 +74,27 @@ export default function PlayerDetails({ playerId, playerName, stats, matchHistor
   }, [playerId]);
 
   const { shareInvite } = useShare();
-  const [inviteUrl, setInviteUrl] = useState<string | null>(null);
+  const [inviteResult, setInviteResult] = useState<{ playerId: number; attempt: number; url: string | null } | null>(null);
+  const [inviteAttempt, setInviteAttempt] = useState(0);
+  const currentInvite = inviteResult?.playerId === playerId && inviteResult.attempt === inviteAttempt
+    ? inviteResult
+    : null;
+  const inviteUrl = currentInvite?.url;
 
   // Pre-fetch invite URL when drawer opens for a placeholder player
   useEffect(() => {
-    if (!isPlaceholder || !playerId) {
-      setInviteUrl(null);
-      return;
-    }
+    if (!isPlaceholder || !playerId) return;
     let cancelled = false;
     (async () => {
       try {
         const data = await getPlayerInviteUrl(playerId);
-        if (!cancelled) setInviteUrl(data.invite_url);
+        if (!cancelled) setInviteResult({ playerId, attempt: inviteAttempt, url: data.invite_url || null });
       } catch {
-        // No pending invite for this placeholder
+        if (!cancelled) setInviteResult({ playerId, attempt: inviteAttempt, url: null });
       }
     })();
     return () => { cancelled = true; };
-  }, [isPlaceholder, playerId]);
+  }, [inviteAttempt, isPlaceholder, playerId]);
 
   /**
    * Share the pre-fetched invite URL. Must be synchronous from click
@@ -133,10 +135,10 @@ export default function PlayerDetails({ playerId, playerName, stats, matchHistor
           {isPlaceholder ? (
             <button
               className="player-details__invite-btn"
-              onClick={handleInviteShare}
-              disabled={!inviteUrl}
+              onClick={inviteUrl ? handleInviteShare : () => setInviteAttempt(inviteAttempt + 1)}
+              disabled={!currentInvite}
             >
-              <Share2 size={13} /> {inviteUrl ? 'Invite to the App' : 'Loading...'}
+              <Share2 size={13} /> {inviteUrl ? 'Share invite' : currentInvite ? 'Retry invite link' : 'Loading invite…'}
             </button>
           ) : (
             <>

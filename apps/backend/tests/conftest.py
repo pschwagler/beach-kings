@@ -15,6 +15,9 @@ import os
 # configured for pytest's multiple event loops rather than with a QueuePool.
 os.environ.setdefault("ENV", "test")
 
+from unittest.mock import AsyncMock
+
+import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 from sqlalchemy.pool import NullPool
@@ -561,3 +564,11 @@ async def db_session(test_engine):
                 await session.close()
             except Exception:
                 pass
+
+
+@pytest.fixture
+def phone_auth_enabled(monkeypatch):
+    """Exercise legacy phone behavior with the release switch enabled."""
+    from backend.api.routes import auth
+
+    monkeypatch.setattr(auth, "_require_phone_auth", AsyncMock())

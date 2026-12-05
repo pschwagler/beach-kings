@@ -84,9 +84,14 @@ export async function cleanupTestUsers(phonePattern = E2E_PHONE_LIKE_PATTERN) {
   try {
     await client.connect();
 
+    // Use the same lock as lock_stats_player_references in stats_calc_data.py.
+    // This dedicated connection releases it in finally, including early returns.
+    // A worker must not recreate stats while the fixture removes its players.
+    await client.query('SELECT pg_advisory_lock(1397907797, 0)');
+
     // ── Collect IDs upfront ──────────────────────────────────────────────
     const userRows = await client.query(
-      `SELECT id FROM users WHERE phone_number LIKE $1`, [phonePattern]
+      `SELECT id FROM users WHERE phone_number LIKE $1 OR email = $1`, [phonePattern]
     );
     const userIds = userRows.rows.map(r => r.id);
     if (userIds.length === 0) return; // nothing to clean
@@ -367,8 +372,8 @@ export async function cleanupTestUsers(phonePattern = E2E_PHONE_LIKE_PATTERN) {
     }
 
     // 14. Verification codes & users
-    await client.query(`DELETE FROM verification_codes WHERE phone_number LIKE $1`, [phonePattern]);
-    await client.query(`DELETE FROM users WHERE phone_number LIKE $1`, [phonePattern]);
+    await client.query(`DELETE FROM verification_codes WHERE phone_number LIKE $1 OR email = $1`, [phonePattern]);
+    await client.query(`DELETE FROM users WHERE phone_number LIKE $1 OR email = $1`, [phonePattern]);
   } finally {
     await client.end();
   }
@@ -401,17 +406,17 @@ export async function getPlayerByUserId(userId) {
  * Returns the most recent unused (not expired) verification code
  * Note: expires_at is stored as ISO timestamp string, so we compare as strings
  */
-export async function getVerificationCode(phoneNumber) {
+export async function getVerificationCode(identifier) {
   // expires_at is stored as ISO timestamp string, so we compare it as a string
   const now = new Date().toISOString();
   const result = await executeQuery(
     `SELECT code FROM verification_codes 
-     WHERE phone_number = $1 
+     WHERE (phone_number = $1 OR email = $1)
      AND used = false 
      AND expires_at > $2
      ORDER BY created_at DESC 
      LIMIT 1`,
-    [phoneNumber, now]
+    [identifier, now]
   );
   return result.rows[0]?.code || null;
 }

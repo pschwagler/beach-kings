@@ -105,6 +105,9 @@ export class AuthPage extends BasePage {
     // the higher-level signup helper.
     await this.completeAdultEligibility();
 
+    const phoneOption = this.page.getByRole('radio', { name: 'Phone number' });
+    if (!(await this.page.locator('input.phone-input__input').first().isVisible())) await phoneOption.check();
+
     // PhoneInput component uses class "phone-input__input" for the actual input
     // The component expects formatted input like (555) 123-4567
     const phoneInput = this.page.locator('input.phone-input__input').first();
@@ -284,7 +287,7 @@ export class AuthPage extends BasePage {
     await this.page.locator(this.selectors.eligibilityRegion).fill('CA');
     await this.page.locator(this.selectors.eligibilityAge).selectOption('adult');
     await this.submit();
-    await this.page.locator('input.phone-input__input').first().waitFor({
+    await this.page.locator('input[name="firstName"]').waitFor({
       state: 'visible',
       timeout: 10000,
     });

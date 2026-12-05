@@ -34,6 +34,7 @@ from backend.services import (
     auth_delivery_service,
 )
 from backend.api.auth_dependencies import get_current_user
+from backend.services.platform import feature_flag_service
 from backend.api.provider_errors import SafeAppleAuthError
 from backend.models.schemas import (
     SignupRequest,
@@ -70,6 +71,15 @@ _GENERIC_SIGNUP_MESSAGE = (
     "If this email or phone number can be used, a verification code will arrive shortly."
 )
 _DUMMY_PASSWORD_HASH = auth_service.hash_password("not-a-real-user-password-9")
+
+
+async def _require_phone_auth(request: Request, session: AsyncSession, user_id: int | None = None):
+    platform = request.headers.get("X-Client-Platform", "web")
+    if not await feature_flag_service.resolve(session, "phone_auth", user_id, platform):
+        raise HTTPException(
+            403,
+            "Phone sign-in and verification are paused. Use email or another linked sign-in method.",
+        )
 
 
 async def _delivery_response(started_at: float, payload: dict[str, Any]) -> dict[str, Any]:
@@ -190,9 +200,11 @@ async def signup(
     Start signup process by storing signup data and sending a verification code.
     Account is only created after verification.
 
-    Accepts either phone_number (SMS flow, web) or email (email flow, mobile).
+    Accepts email or, when enabled, a phone number for SMS verification.
     The request schema enforces that at least one is provided.
     """
+    if payload.phone_number:
+        await _require_phone_auth(http_request, session)
     try:
         try:
             eligibility = youth_safety_service.decode_eligibility_token(payload.eligibility_token)
@@ -318,6 +330,8 @@ async def login(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Login with phone number or email and password."""
+    if payload.phone_number:
+        await _require_phone_auth(http_request, session)
     try:
         user = None
         if payload.phone_number:
@@ -851,6 +865,7 @@ async def send_verification(
     request: Request, payload: CheckPhoneRequest, session: AsyncSession = Depends(get_db_session)
 ):
     """Send SMS verification code to phone number."""
+    await _require_phone_auth(request, session)
     try:
         started_at = time.monotonic()
         phone_number = auth_service.normalize_phone_number(payload.phone_number)
@@ -949,6 +964,7 @@ async def verify_phone(
     request: Request, payload: VerifyPhoneRequest, session: AsyncSession = Depends(get_db_session)
 ):
     """Verify phone number with code (for signup)."""
+    await _require_phone_auth(request, session)
     try:
         phone_number = auth_service.normalize_phone_number(payload.phone_number)
         await rate_limiting_service.ensure_verification_available(request, phone_number)
@@ -1040,6 +1056,7 @@ async def add_phone_request(
     The user must not already have a phone number on file; phone changes are
     handled via support email, not self-service.
     """
+    await _require_phone_auth(request, session, current_user["id"])
     if current_user.get("phone_number"):
         raise HTTPException(
             status_code=400,
@@ -1090,6 +1107,7 @@ async def add_phone_verify(
     """
     Complete the add-phone OTP flow and attach the phone to the current user.
     """
+    await _require_phone_auth(request, session, current_user["id"])
     if current_user.get("phone_number"):
         raise HTTPException(
             status_code=400,
@@ -1207,6 +1225,7 @@ async def reset_password(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Initiate password reset by sending verification code."""
+    await _require_phone_auth(request, session)
     try:
         started_at = time.monotonic()
         phone_number = auth_service.normalize_phone_number(payload.phone_number)
@@ -1268,6 +1287,7 @@ async def reset_password_verify(
     session: AsyncSession = Depends(get_db_session),
 ):
     """Verify code for password reset and return a reset token."""
+    await _require_phone_auth(request, session)
     try:
         phone_number = auth_service.normalize_phone_number(payload.phone_number)
         await rate_limiting_service.ensure_verification_available(request, phone_number)
@@ -1477,6 +1497,7 @@ async def sms_login(
     request: Request, payload: SMSLoginRequest, session: AsyncSession = Depends(get_db_session)
 ):
     """Passwordless login with SMS verification code."""
+    await _require_phone_auth(request, session)
     try:
         phone_number = auth_service.normalize_phone_number(payload.phone_number)
         await rate_limiting_service.ensure_verification_available(request, phone_number)

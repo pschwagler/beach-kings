@@ -37,6 +37,12 @@ async function globalSetup(config) {
       throw new Error(`Namespaced test-user cleanup failed: ${cleanupErr.message}`);
     }
 
+    // The legacy SMS specs exercise the enabled branch. Invite-only runs can
+    // exercise the release default with E2E_PHONE_AUTH=off in this isolated DB.
+    await client.query("UPDATE feature_flags SET enabled = $1 WHERE key = 'phone_auth'", [
+      process.env.E2E_PHONE_AUTH !== 'off',
+    ]);
+
     // Seed (or normalize) the test location required for profile completion.
     // The upsert runs unconditionally so an existing bootstrap row with a
     // stale slug (e.g. 'mission-beach') is corrected to 'mission-beach-ca'.

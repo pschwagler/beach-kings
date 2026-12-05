@@ -26,6 +26,17 @@ conflict: cancel, reload, and review the latest configuration before saving agai
 New flags start disabled. Creating a flag does not automatically connect application
 code to it.
 
+## Phone authentication
+
+Migration 093 creates the `phone_auth` flag off. The flag pauses phone signup,
+phone and password login, SMS login, phone recovery, and adding verified phone
+numbers. The delivery worker cancels queued SMS codes while the flag is off.
+Existing sessions continue normally. People with phone-only accounts need
+account support if their session ends.
+
+To restore phone authentication, enable the flag for the intended platforms at
+100% rollout. Signed-out users have no user ID for percentage or user targeting.
+
 ## Tournament controls
 
 Migration `081` seeds two flags enabled at 100% to preserve existing web behavior:

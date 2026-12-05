@@ -89,6 +89,7 @@ interface SignupParams {
 }
 
 interface CoreAuthContextValue extends AuthState {
+  readonly startInviteAuth: (token: string, mode: 'signup' | 'login') => void;
   readonly login: (
     params: LoginWithEmailParams | LoginWithPhoneParams,
   ) => Promise<void>;
@@ -228,16 +229,6 @@ function parseUserResponse(
   };
 }
 
-function hasRetainedAuthenticatedStack(
-  rootState: ReturnType<typeof useRootNavigationState>,
-): boolean {
-  return (
-    rootState.type === 'stack' &&
-    rootState.routes.length > 1 &&
-    rootState.routes.some((route) => route.name === '(stack)')
-  );
-}
-
 const UNAUTHENTICATED_STATE: AuthState = {
   user: null,
   isLoading: false,
@@ -271,6 +262,11 @@ export default function AuthProvider({
   const queryClient = useQueryClient();
   const rootNavigationState = useRootNavigationState();
   const segments = useSegments() as string[];
+  const inviteReturnToken = useRef<string | null>(null);
+  const startInviteAuth = useCallback((token: string, mode: 'signup' | 'login') => {
+    inviteReturnToken.current = token;
+    router.replace(mode === 'signup' ? routes.signup() : routes.login());
+  }, [router]);
   const stateRef = useRef(state);
   const operationRevisionRef = useRef(0);
   const credentialOwnerRevisionRef = useRef(0);
@@ -562,11 +558,30 @@ export default function AuthProvider({
 
     const inAuthGroup = segments[0] === '(auth)';
     const inAccountGroup = segments[0] === '(account)';
+    const inInvite = segments[0] === '(stack)' && segments[1] === 'invite' && segments[2] === '[token]';
+    // Expo can wrap the application's Stack in its generated __root route.
+    const appStack = rootNavigationState.routes.find((route) => route.name === '__root')?.state
+      ?? rootNavigationState;
+    const hasPrivateInviteHistory = appStack.routes.some((route, index) => {
+      const currentIndex = appStack.index ?? 0;
+      if (index > currentIndex) return false;
+      if (route.name === '(stack)') {
+        // An older stack with unknown contents must also be cleared on logout.
+        return route.state?.routes.some((screen) => screen.name !== 'invite/[token]')
+          ?? (index < currentIndex);
+      }
+      return index < currentIndex && route.name !== '(auth)' && route.name !== 'index';
+    });
+    const inPublicInvite = inInvite && !hasPrivateInviteHistory;
     const inOnboarding = inAuthGroup && segments[1] === 'onboarding';
     const accountRestricted = state.user?.moderation_status === 'suspended' ||
       state.user?.moderation_status === 'banned';
 
-    if (!state.isAuthenticated && !inAuthGroup) {
+    if (!inAuthGroup || segments[1] === 'welcome' || accountRestricted) {
+      inviteReturnToken.current = null;
+    }
+
+    if (!state.isAuthenticated && !inAuthGroup && !inPublicInvite) {
       // The root Stack (app/_layout.tsx) keeps (tabs) and (stack) history
       // around so pushed detail screens share back-history with tabs. That
       // means a plain `replace` here only swaps the focused (auth) entry —
@@ -577,7 +592,8 @@ export default function AuthProvider({
       // ends up with just the (auth) entry. Covers both explicit logout and
       // any auth-expiry path, since both flow through this same guard.
       if (
-        hasRetainedAuthenticatedStack(rootNavigationState) &&
+        appStack.type === 'stack' && appStack.routes.length > 1 &&
+        appStack.routes.some((route) => route.name === '(stack)') &&
         router.canDismiss()
       ) {
         router.dismissAll();
@@ -585,13 +601,15 @@ export default function AuthProvider({
       router.replace(routes.welcome());
     } else if (state.isAuthenticated && accountRestricted && !inAccountGroup) {
       router.replace(routes.accountRestricted());
+    } else if (state.isAuthenticated && inAuthGroup && inviteReturnToken.current) {
+      router.replace(routes.invite(encodeURIComponent(inviteReturnToken.current)));
     } else if (state.isAuthenticated && !accountRestricted && inAccountGroup) {
       router.replace(routes.home());
     } else if (
       state.isAuthenticated &&
       state.isNewUser &&
       !state.profileComplete &&
-      !inOnboarding
+      !inOnboarding && !inInvite
     ) {
       router.replace(routes.onboarding());
     } else if (
@@ -702,6 +720,7 @@ export default function AuthProvider({
   );
 
   const logout = useCallback(async () => {
+    inviteReturnToken.current = null;
     if (logoutInFlightRef.current != null) return;
     if (!stateRef.current.isAuthenticated && !stateRef.current.isLoading) return;
 
@@ -815,6 +834,7 @@ export default function AuthProvider({
 
   const value: AuthContextValue = {
     ...state,
+    startInviteAuth,
     login,
     sendLoginCode,
     loginWithSms,

@@ -12,6 +12,7 @@ from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models import AuthDeliveryJob, VerificationCode
+from backend.database.models.feature_flags import FeatureFlag
 from backend.services import auth_service, email_service
 from backend.services.auth import auth_delivery_service
 from backend.utils.datetime_utils import utcnow
@@ -104,6 +105,10 @@ async def process_job(session: AsyncSession, job: AuthDeliveryJob) -> str:
     sent = False
     try:
         if job.channel == "sms" and code.phone_number:
+            flag = await session.get(FeatureFlag, "phone_auth")
+            if not flag or not flag.enabled:
+                _finish(job, "canceled", "phone_auth_disabled")
+                return "canceled"
             sent = await auth_service.send_sms_verification(session, code.phone_number, code.code)
         elif job.channel == "email" and code.email:
             sender = (

@@ -1,7 +1,6 @@
 import { test as base, expect } from '@playwright/test';
 import {
   generateTestPhoneNumber,
-  getVerificationCodeForPhone,
   authenticateUser,
   completeTestUserProfile,
   createTestLeague,
@@ -14,8 +13,8 @@ import {
   revokeSystemAdmin,
   getPlayerIdForToken,
 } from '../utils/test-helpers.js';
-import { createTestUser, verifyPhone, loginWithPassword, createApiClient } from './api.js';
-import { seedPlayerGlobalStats } from './db.js';
+import { createTestUser, createApiClient } from './api.js';
+import { seedPlayerGlobalStats, executeQuery, getVerificationCode } from './db.js';
 
 /**
  * Shared Playwright fixtures for e2e tests.
@@ -74,6 +73,18 @@ export async function authenticateAndGotoHome(page, user) {
   await navigateWithAuth(page, '/home');
 }
 
+// Authenticate fixture users by email. Keep the synthetic phone as a lookup
+// key for existing profile, admin and teardown helpers in the isolated test DB.
+async function registerFixtureUser(phone, password, fullName) {
+  const email = `e2e-${phone.slice(1)}@example.com`;
+  await createTestUser({ email, password, fullName });
+  const code = await getVerificationCode(email);
+  if (!code) throw new Error('Missing email verification code after signup');
+  const { data } = await createApiClient().post('/api/auth/verify-email', { email, code });
+  await executeQuery('UPDATE users SET phone_number = $1 WHERE id = $2', [phone, data.user_id]);
+  return data;
+}
+
 export const test = base.extend({
   /**
    * Creates a fresh test user (signup → verify → login → complete profile).
@@ -86,13 +97,7 @@ export const test = base.extend({
     const fullName = 'Test User';
 
     // Create and verify user
-    await createTestUser({ phoneNumber: phone, password, fullName });
-    const code = await getVerificationCodeForPhone(phone);
-    if (!code) throw new Error('No verification code found after signup');
-    await verifyPhone(phone, code);
-
-    // Login to get tokens
-    const loginResponse = await loginWithPassword(phone, password);
+    const loginResponse = await registerFixtureUser(phone, password, fullName);
     const token = loginResponse.access_token;
     const refreshToken = loginResponse.refresh_token;
 
@@ -248,12 +253,7 @@ export const test = base.extend({
     const password = 'Test1234';
     const fullName = 'Second User';
 
-    await createTestUser({ phoneNumber: phone, password, fullName });
-    const code = await getVerificationCodeForPhone(phone);
-    if (!code) throw new Error('No verification code found for secondTestUser');
-    await verifyPhone(phone, code);
-
-    const loginResponse = await loginWithPassword(phone, password);
+    const loginResponse = await registerFixtureUser(phone, password, fullName);
     const token = loginResponse.access_token;
     const refreshToken = loginResponse.refresh_token;
 
@@ -279,12 +279,7 @@ export const test = base.extend({
     const password = 'Test1234';
     const fullName = 'Incomplete User';
 
-    await createTestUser({ phoneNumber: phone, password, fullName });
-    const code = await getVerificationCodeForPhone(phone);
-    if (!code) throw new Error('No verification code found for incompleteUser');
-    await verifyPhone(phone, code);
-
-    const loginResponse = await loginWithPassword(phone, password);
+    const loginResponse = await registerFixtureUser(phone, password, fullName);
     const token = loginResponse.access_token;
     const refreshToken = loginResponse.refresh_token;
 
@@ -305,12 +300,7 @@ export const test = base.extend({
     const password = 'Test1234';
     const fullName = 'Third User';
 
-    await createTestUser({ phoneNumber: phone, password, fullName });
-    const code = await getVerificationCodeForPhone(phone);
-    if (!code) throw new Error('No verification code found for thirdTestUser');
-    await verifyPhone(phone, code);
-
-    const loginResponse = await loginWithPassword(phone, password);
+    const loginResponse = await registerFixtureUser(phone, password, fullName);
     const token = loginResponse.access_token;
     const refreshToken = loginResponse.refresh_token;
 
@@ -335,12 +325,7 @@ export const test = base.extend({
     const password = 'Test1234';
     const fullName = 'Admin User';
 
-    await createTestUser({ phoneNumber: phone, password, fullName });
-    const code = await getVerificationCodeForPhone(phone);
-    if (!code) throw new Error('No verification code found for adminUser');
-    await verifyPhone(phone, code);
-
-    const loginResponse = await loginWithPassword(phone, password);
+    const loginResponse = await registerFixtureUser(phone, password, fullName);
     const token = loginResponse.access_token;
     const refreshToken = loginResponse.refresh_token;
 

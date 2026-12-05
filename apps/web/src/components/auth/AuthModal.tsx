@@ -7,6 +7,7 @@ import GoogleAuthButton from './GoogleAuthButton';
 import AppleAuthButton from './AppleAuthButton';
 import { useAuth } from '../../contexts/AuthContext';
 import type { AuthMode } from '../../contexts/AuthModalContext';
+import { useFeatureFlags } from '../../hooks/useFeatureFlags';
 import PhoneInput from '../ui/PhoneInput';
 import VerificationCodeInput from './VerificationCodeInput';
 import api from '../../services/api';
@@ -66,8 +67,10 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   const descriptionId = useId();
   const passwordId = useId();
   const [showPassword, setShowPassword] = useState(false);
-  const [activeMode, setActiveMode] = useState<AuthMode>(mode);
-  const [credentialKind, setCredentialKind] = useState<'phone' | 'email'>('phone');
+  const { flags } = useFeatureFlags();
+  const phoneEnabled = flags.phone_auth === true;
+  const [requestedMode, setActiveMode] = useState<AuthMode>(mode);
+  const [credentialKind, setCredentialKind] = useState<'phone' | 'email'>('email');
   const [formData, setFormData] = useState(defaultFormState);
   const [statusMessage, setStatusMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -83,7 +86,8 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   const [ageRegion, setAgeRegion] = useState('');
   const [ageBand, setAgeBand] = useState<'under_minimum' | 'junior' | 'adult' | ''>('');
   const [guardianConsent, setGuardianConsent] = useState(false);
-  const useEmail = credentialKind === 'email' && activeMode !== 'sms-login';
+  const activeMode = requestedMode === 'sms-login' && !phoneEnabled ? 'sign-in' : requestedMode;
+  const useEmail = !phoneEnabled || (credentialKind === 'email' && activeMode !== 'sms-login');
   const identifier = useEmail ? formData.email.trim() : formData.phoneNumber;
   const validIdentifier = useEmail ? /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier) : isPhoneValid;
   const identifierLabel = useEmail ? 'email address' : 'phone number';
@@ -95,6 +99,16 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
       setStatusMessage('');
     }
   }, [isOpen, mode]);
+
+  useEffect(() => {
+    if (phoneEnabled || credentialKind !== 'phone') return;
+    setCredentialKind('email');
+    setFormData((previous) => ({ ...previous, code: '' }));
+    setStatusMessage('Phone verification is paused. Continue with your email.');
+    if (requestedMode === 'verify') setActiveMode('sign-up');
+    if (requestedMode === 'sms-login') setActiveMode('sign-in');
+    if (requestedMode === 'reset-password-code') setActiveMode('reset-password');
+  }, [phoneEnabled, credentialKind, requestedMode]);
 
   // Add modal-open class to body when modal is open (for iOS z-index fix)
   useEffect(() => {
@@ -132,7 +146,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setPasswordRequirements({ minLength: false });
     setResetToken(null);
     setIsSignupFlow(false);
-    setCredentialKind('phone');
+    setCredentialKind('email');
     setEligibilityToken('');
     setAgeCountry('');
     setAgeRegion('');
@@ -168,6 +182,13 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setEligibilityToken('');
   };
 
+  const handleChangeDestination = () => {
+    setFormData((previous) => ({ ...previous, code: '' }));
+    setErrorMessage('');
+    setStatusMessage('');
+    setActiveMode(activeMode === 'verify' ? 'sign-up' : 'reset-password');
+  };
+
   const handleSendVerification = async () => {
     if (!validIdentifier) {
       setErrorMessage(`Please enter a valid ${identifierLabel}`);
@@ -178,7 +199,12 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setErrorMessage('');
     setStatusMessage('');
     try {
-      await sendVerificationCode(identifier);
+      if (activeMode === 'reset-password-code') {
+        await resetPassword(identifier);
+      } else {
+        await sendVerificationCode(identifier);
+      }
+      setFormData((previous) => ({ ...previous, code: '' }));
       setStatusMessage(`If this ${identifierLabel} can be used, a code will arrive shortly. Only the newest code works.`);
     } catch (error) {
       setErrorMessage(getErrorMessage(error));
@@ -320,11 +346,11 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
       case 'sms-login':
         return 'Enter your phone number and the code we send via SMS.';
       case 'verify':
-        return `Enter the code sent to ${identifier}. Only the newest code works.`;
+        return `Enter the code sent to ${identifier}. ${useEmail ? 'Check spam or junk if it hasn’t arrived. ' : ''}Only the newest code works.`;
       case 'reset-password':
         return `Enter your ${identifierLabel} to receive a verification code for password reset.`;
       case 'reset-password-code':
-        return `If an account exists for this ${identifierLabel}, enter the code that arrives. Only the newest code works.`;
+        return `If an account exists for ${identifier}, enter the code that arrives. Only the newest code works.`;
       case 'reset-password-new':
         return 'Enter your new password.';
       default:
@@ -463,7 +489,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           </form>
         ) : (
         <form className="auth-modal__form" onSubmit={handleSubmit} noValidate>
-          {(activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password') && (
+          {phoneEnabled && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password') && (
             <fieldset className="auth-modal__credentials" disabled={isSubmitting}>
               <legend>{activeMode === 'sign-in' ? 'Log in with' : 'Use your'}</legend>
               <label><input type="radio" name="credentialKind" checked={credentialKind === 'phone'} onChange={() => { setCredentialKind('phone'); setShowPassword(false); setErrorMessage(''); }} /><span>Phone number</span></label>
@@ -497,7 +523,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             </div>
           )}
 
-          {!useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'sms-login' || activeMode === 'reset-password' || activeMode === 'reset-password-code') && (
+          {!useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'sms-login' || activeMode === 'reset-password') && (
             <label className="auth-modal__label">
               <span>Phone number</span>
               <PhoneInput
@@ -510,7 +536,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             </label>
           )}
 
-          {useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password' || activeMode === 'reset-password-code') && (
+          {useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password') && (
             <label className="auth-modal__label">Email
               <input type="email" name="email" placeholder="you@example.com" autoComplete="email" className="auth-modal__input" value={formData.email} onChange={handleInputChange} required />
             </label>
@@ -569,6 +595,9 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             <VerificationCodeInput
               value={formData.code}
               onChange={handleInputChange}
+              onSendCode={handleSendVerification}
+              sendLabel="Resend code"
+              isSubmitting={isSubmitting}
             />
           )}
 
@@ -590,6 +619,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             <VerificationCodeInput
               value={formData.code}
               onChange={handleInputChange}
+              sendLabel={activeMode === 'verify' ? 'Resend code' : 'Send Code'}
               onSendCode={handleSendVerification}
               isSubmitting={isSubmitting}
             />
@@ -599,7 +629,13 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             {isSubmitting ? 'Please wait...' : MODE_TITLES[activeMode]}
           </button>
 
-          {activeMode === 'sign-in' && !useEmail && <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => { setActiveMode('sms-login'); setErrorMessage(''); }}>Log in with a text code instead</button>}
+          {(activeMode === 'verify' || activeMode === 'reset-password-code') && (
+            <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={handleChangeDestination}>
+              {useEmail ? 'Change email' : 'Change phone number'}
+            </button>
+          )}
+
+          {phoneEnabled && activeMode === 'sign-in' && !useEmail && <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => { setActiveMode('sms-login'); setErrorMessage(''); }}>Log in with a text code instead</button>}
           {activeMode === 'sms-login' && <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => handleSwitchMode('sign-in')}>Use a password instead</button>}
 
           {activeMode === 'sign-in' && (

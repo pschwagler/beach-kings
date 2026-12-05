@@ -1,3 +1,4 @@
+import { useFeatureFlag } from '@/features/feature-flags/queries';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -8,11 +9,11 @@ import {
 } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/contexts/AuthContext';
-import { Button, TopNav, OtpInput } from '@/components/ui';
+import { Button, Input, TopNav, OtpInput } from '@/components/ui';
 import { FormError } from '@/components/forms';
 import { api } from '@/lib/api';
 import { routes } from '@/lib/navigation';
@@ -34,6 +35,7 @@ export default function VerifyScreen(): React.ReactNode {
     email?: string;
   }>();
   const { verifyPhone, verifyEmail } = useAuth();
+  const { enabled: phoneEnabled, isLoading: flagsLoading } = useFeatureFlag('phone_auth');
   const router = useRouter();
 
   const mode: 'email' | 'phone' = email ? 'email' : 'phone';
@@ -143,6 +145,10 @@ export default function VerifyScreen(): React.ReactNode {
     router.replace(routes.forgotPassword());
   }, [router]);
 
+  if (mode === 'phone' && !phoneEnabled) {
+    return flagsLoading ? null : <Redirect href={routes.signup()} />;
+  }
+
   // This screen is entered directly from signup, so the submitted email is
   // shown in full for typo detection. Phone verification retains masking.
   const destination = mode === 'email' ? (email ?? '') : maskPhone(phone ?? '');
@@ -178,7 +184,19 @@ export default function VerifyScreen(): React.ReactNode {
             <Controller
               control={control}
               name="code"
-              render={({ field: { value, onChange } }) => (
+              render={({ field: { value, onChange } }) => mode === 'email' ? (
+                <Input
+                  className="w-full"
+                  placeholder="6-digit email code"
+                  value={value}
+                  onChangeText={(text) => onChange(text.replace(/\D/g, '').slice(0, 6))}
+                  keyboardType="number-pad"
+                  autoComplete="one-time-code"
+                  textContentType="oneTimeCode"
+                  returnKeyType="done"
+                  onSubmitEditing={handleSubmit(onSubmit)}
+                />
+              ) : (
                 <OtpInput
                   value={value}
                   onChange={onChange}

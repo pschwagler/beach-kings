@@ -1162,6 +1162,25 @@ describe('AuthProvider — route guard', () => {
     expect(mockGetCurrentUserPlayer).not.toHaveBeenCalled();
   });
 
+  it('keeps a cold-start public player invite open for a signed-out recipient', async () => {
+    mockSegments.push('(stack)', 'invite', '[token]');
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+  });
+
+  it('keeps the invite open when it is launched from signed-out login', async () => {
+    mockSegments.push('(stack)', 'invite', '[token]');
+    mockRootNavigationState.routes = [
+      { key: 'login', name: '(auth)' },
+      { key: 'invite', name: '(stack)' },
+    ];
+    mockRootNavigationState.index = 1;
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+  });
+
   it('redirects to welcome when unauthenticated and not in auth group', async () => {
     mockSegments.push('(tabs)');
 
@@ -1290,6 +1309,19 @@ describe('AuthProvider — route guard', () => {
       expect(parsed.isLoading).toBe(false);
     });
 
+    expect(mockRouterReplace).not.toHaveBeenCalledWith('/(auth)/onboarding');
+  });
+
+  it('returns a newly verified player to their invite before onboarding', async () => {
+    mockSegments.push('(stack)', 'invite', '[token]');
+    mockGetCurrentUserPlayer.mockResolvedValue(mockPlayerIncomplete);
+    jest.mocked(api.verifyEmail).mockResolvedValue({ ...mockAuthResponse, profile_complete: false, is_new_user: true });
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.startInviteAuth('test-invite', 'signup'));
+    mockSegments.splice(0, mockSegments.length, '(auth)', 'verify');
+    await act(async () => result.current.verifyEmail('player@example.com', '123456'));
+    expect(mockRouterReplace).toHaveBeenCalledWith('/(stack)/invite/test-invite');
     expect(mockRouterReplace).not.toHaveBeenCalledWith('/(auth)/onboarding');
   });
 

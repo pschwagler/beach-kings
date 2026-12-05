@@ -4,9 +4,12 @@ Covers: reset-password-verify, reset-password-confirm, sms-login, logout.
 Other auth endpoints already tested in test_api_routes_comprehensive.py.
 """
 
+import pytest
 from fastapi.testclient import TestClient
 from backend.api.main import app
 from backend.services import auth_service, user_service, rate_limiting_service
+
+pytestmark = pytest.mark.usefixtures("phone_auth_enabled")
 
 
 # ---------------------------------------------------------------------------

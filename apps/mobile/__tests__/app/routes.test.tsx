@@ -4,6 +4,11 @@
  * (auth)/signup, (stack)/_layout, (tabs)/_layout, and all five tab screens.
  */
 
+let mockPhoneEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
+}));
+
 import React from 'react';
 import { render as testingRender, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { Alert } from 'react-native';

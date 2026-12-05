@@ -367,6 +367,18 @@ async def upsert_player_season_stats_async(
 # ---------------------------------------------------------------------------
 
 
+async def lock_stats_player_references(session: AsyncSession, *, merging: bool) -> None:
+    """Keep a stats rebuild's snapshot of player IDs valid through its final write.
+
+    Rebuilds can coexist. A merge waits for rebuilds to finish before removing
+    the placeholder and its derived rows. PostgreSQL releases the lock on commit
+    or rollback, including when a worker exits unexpectedly.
+    """
+    if session.get_bind().dialect.name == "postgresql":
+        lock = func.pg_advisory_xact_lock if merging else func.pg_advisory_xact_lock_shared
+        await session.execute(select(lock(1_397_907_797, 0)))
+
+
 async def calculate_global_stats_async(session: AsyncSession) -> Dict:
     """
     Calculate global stats from all ranked matches.
@@ -377,6 +389,7 @@ async def calculate_global_stats_async(session: AsyncSession) -> Dict:
     Returns:
         Dict with player_count and match_count.
     """
+    await lock_stats_player_references(session, merging=False)
     matches = await load_stat_eligible_matches_async(session)
     if not matches:
         await delete_global_stats_async(session)
@@ -558,6 +571,7 @@ async def calculate_league_stats_async(session: AsyncSession, league_id: int) ->
     # Lazy import to avoid circular dependency
     from backend.services.leagues.league_data import list_seasons
 
+    await lock_stats_player_references(session, merging=False)
     all_matches = await load_stat_eligible_matches_async(session, league_id=league_id)
     seasons = await list_seasons(session, league_id)
     season_ids = [s["id"] for s in seasons]
@@ -702,6 +716,7 @@ async def calculate_season_stats_async(session: AsyncSession, season_id: int) ->
     Returns:
         Dict with player_count and match_count.
     """
+    await lock_stats_player_references(session, merging=False)
     matches = await load_stat_eligible_matches_async(session, season_id=season_id)
     result = await _calculate_season_stats_from_matches(session, season_id, matches)
     await session.commit()
