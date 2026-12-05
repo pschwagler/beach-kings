@@ -27,6 +27,12 @@ import {
 // Mocks
 // ---------------------------------------------------------------------------
 
+let mockPhoneAuthEnabled = true;
+
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneAuthEnabled, isLoading: false }),
+}));
+
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 
@@ -129,6 +135,7 @@ const VALID_PHONE = '+12125551234';
 const VALID_CODE = '123456';
 
 beforeEach(() => {
+  mockPhoneAuthEnabled = true;
   jest.clearAllMocks();
   mockRequestAddPhone.mockResolvedValue(undefined);
   mockVerifyAddPhone.mockResolvedValue(undefined);
@@ -159,6 +166,13 @@ async function advanceToVerifyStep(): Promise<void> {
 // ---------------------------------------------------------------------------
 // Render / input step
 // ---------------------------------------------------------------------------
+
+it('returns to Settings when phone verification is paused', () => {
+  mockPhoneAuthEnabled = false;
+  render(<AddPhoneRoute />);
+  expect(screen.getByTestId('redirect-/(stack)/settings')).toBeTruthy();
+  expect(screen.queryByTestId('add-phone-send-btn')).toBeNull();
+});
 
 describe('AddPhoneScreen — input step', () => {
   it('renders the add-phone screen', () => {
