@@ -17,6 +17,8 @@ from backend.api.main import app
 from backend.api.auth_dependencies import get_current_user
 from backend.services import auth_service, user_service
 
+pytestmark = pytest.mark.usefixtures("phone_auth_enabled")
+
 
 PHONE = "+15551234567"
 USER_ID = 42

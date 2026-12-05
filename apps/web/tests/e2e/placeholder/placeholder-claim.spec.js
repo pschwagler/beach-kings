@@ -1,6 +1,8 @@
 import { test, expect } from '../fixtures/test-fixtures.js';
 import {
   claimInvite,
+  generateTestPhoneNumber,
+  cleanupTestData,
   getInviteDetails,
   getMatchIsRanked,
   getMatchPlayerIds,
@@ -10,7 +12,8 @@ import {
   createTestSession,
 } from '../utils/test-helpers.js';
 import { createApiClient } from '../fixtures/api.js';
-import { executeQuery } from '../fixtures/db.js';
+import { executeQuery, getVerificationCode } from '../fixtures/db.js';
+import { AuthPage } from '../pages/AuthPage.js';
 import { InvitePage } from '../pages/InvitePage.js';
 
 /**
@@ -24,6 +27,46 @@ import { InvitePage } from '../pages/InvitePage.js';
  */
 
 test.describe('Placeholder Claim', () => {
+  test('a new player can sign up on their phone, reopen the link, and claim their game', async ({
+    page, leagueWithPlaceholder,
+  }) => {
+    await page.setViewportSize({ width: 375, height: 667 });
+    const { inviteToken, placeholderName, matchId } = leagueWithPlaceholder;
+    const invite = new InvitePage(page);
+    const auth = new AuthPage(page);
+    const email = `invite-${generateTestPhoneNumber().slice(1)}@example.com`;
+    try {
+      await invite.goto(inviteToken);
+      await expect(page.locator('.invite-page__description')).toContainText(placeholderName);
+      await expect(page.getByRole('link', { name: 'Open in Beach League' })).toHaveAttribute('href', `beach-league://invite/${inviteToken}`);
+      await invite.clickSignUp();
+      await auth.waitForModal();
+      await auth.completeAdultEligibility();
+      await auth.fillEmail(email);
+      await auth.fillPassword('Test1234');
+      await auth.fillFullName('Invite Recipient');
+      await auth.submit();
+      await expect(page.locator('input[name="code"]')).toBeVisible();
+      await auth.fillVerificationCode(await getVerificationCode(email));
+      await auth.submit();
+      await expect(page.getByRole('button', { name: 'Claim My Matches' })).toBeVisible();
+      const context = page.context();
+      await page.close();
+      const reopened = await context.newPage();
+      await reopened.setViewportSize({ width: 375, height: 667 });
+      const returningInvite = new InvitePage(reopened);
+      await returningInvite.goto(inviteToken);
+      await reopened.getByRole('button', { name: 'Claim My Matches' }).click();
+      await reopened.getByRole('button', { name: 'View My Games' }).click();
+      await expect(reopened.locator('.dashboard-match-league').first()).toBeVisible();
+      expect(await getMatchIsRanked(matchId)).toBe(true);
+      await returningInvite.goto(inviteToken);
+      await expect(reopened.getByRole('heading', { name: 'Already Claimed' })).toBeVisible();
+    } finally {
+      await cleanupTestData(email);
+    }
+  });
+
   test('E — claim via landing page (logged-in)', async ({
     page,
     testUser,

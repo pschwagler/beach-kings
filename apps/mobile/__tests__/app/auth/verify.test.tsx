@@ -4,6 +4,11 @@
  * with a resend option and countdown timer.
  */
 
+let mockPhoneEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
+}));
+
 import React from 'react';
 import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 import { Alert, KeyboardAvoidingView } from 'react-native';
@@ -273,6 +278,15 @@ describe('VerifyScreen (email mode)', () => {
   it('renders "Verify Email" as title', () => {
     const { getByText } = render(<VerifyScreen />);
     expect(getByText('Verify Email')).toBeTruthy();
+  });
+
+  it('accepts an entire pasted email code in one field', async () => {
+    const screen = render(<VerifyScreen />);
+    const field = screen.getByLabelText('6-digit email code');
+    expect(field.props.textContentType).toBe('oneTimeCode');
+    fireEvent.changeText(field, '123 456');
+    fireEvent.press(screen.getByLabelText('Verify'));
+    await waitFor(() => expect(mockVerifyEmail).toHaveBeenCalledWith('test@example.com', '123456'));
   });
 
   it('shows the full just-submitted email for typo detection', () => {

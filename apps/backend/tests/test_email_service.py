@@ -341,3 +341,15 @@ async def test_send_email_request_uses_resend_payload_and_idempotency(monkeypatc
             "text": "Safe body",
         },
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("enabled,key", [(False, "configured"), (True, None)])
+async def test_production_verification_requires_active_provider(monkeypatch, enabled, key):
+    monkeypatch.setenv("ENV", "production")
+    monkeypatch.setattr(email_service, "is_enabled", AsyncMock(return_value=enabled))
+    monkeypatch.setattr(email_service, "RESEND_API_KEY", key)
+    send = AsyncMock()
+    monkeypatch.setattr(email_service, "send_email_request", send)
+    assert not await email_service.send_verification_code_email("player@example.com", "123456")
+    send.assert_not_awaited()

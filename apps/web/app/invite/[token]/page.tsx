@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Image from 'next/image';
 import { CheckCircle, AlertTriangle, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../src/contexts/AuthContext';
 import { useAuthModal } from '../../../src/contexts/AuthModalContext';
@@ -22,15 +21,20 @@ import { Button } from '../../../src/components/ui/UI';
  */
 export default function InviteLandingPage() {
   const params = useParams();
+  const param = params?.token;
+  const token = (Array.isArray(param) ? param[0] : param) ?? '';
+  return <InviteLanding key={token} token={token} />;
+}
+
+function InviteLanding({ token }: { token: string }) {
   const router = useRouter();
-  const token = params?.token;
-  const { isAuthenticated, isInitializing, user, currentUserPlayer, logout } = useAuth();
+  const { isAuthenticated, isInitializing, user, currentUserPlayer, logout, fetchCurrentUser } = useAuth();
   const { openAuthModal } = useAuthModal();
-  const { userLeagues } = useApp();
+  const { userLeagues, refreshLeagues } = useApp();
 
   // --- Page state ---
   const [pageState, setPageState] = useState('loading'); // loading | loaded | error
-  const [invite, setInvite] = useState<{ inviter_name: string; match_count: number; league_names?: string[]; status?: string } | null>(null);
+  const [invite, setInvite] = useState<{ inviter_name: string; placeholder_name: string; match_count: number; league_names?: string[]; status?: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
   // --- Claim state ---
@@ -47,14 +51,14 @@ export default function InviteLandingPage() {
     }
     try {
       setPageState('loading');
-      const data = await getInviteDetails(Array.isArray(token) ? token[0] : token);
+      const data = await getInviteDetails(token);
       setInvite(data);
       setPageState('loaded');
     } catch (err: any) {
-      setPageState('error');
       const status = err.response?.status;
+      setPageState(status === 404 ? 'error' : 'unavailable');
       if (status === 404) {
-        setErrorMessage('This invite link is invalid or has expired.');
+        setErrorMessage('Ask the player who invited you to share your link again.');
       } else {
         setErrorMessage('Something went wrong loading this invite. Please try again.');
       }
@@ -70,6 +74,7 @@ export default function InviteLandingPage() {
   const handleSignOut = async () => {
     try {
       await logout();
+      setClaimState('idle');
     } catch (err) {
       console.error('Logout error:', err);
     }
@@ -90,12 +95,16 @@ export default function InviteLandingPage() {
     try {
       setClaimState('claiming');
       setClaimError('');
-      const tokenStr = Array.isArray(token) ? token[0] : token;
-      if (!tokenStr) return;
-      const result = await claimInvite(tokenStr);
+      const result = await claimInvite(token);
       setClaimResult(result);
       setClaimState('success');
+      void Promise.all([fetchCurrentUser(), refreshLeagues()]);
     } catch (err: any) {
+      if (err.response?.status === 400 && err.response?.data?.detail === 'Invite has already been claimed') {
+        await fetchInvite();
+        setClaimState('idle');
+        return;
+      }
       const isConflict = err.response?.status === 409;
       setClaimState(isConflict ? 'conflict' : 'error');
       const detail = err.response?.data?.detail;
@@ -122,8 +131,9 @@ export default function InviteLandingPage() {
       <div className="invite-page__icon-wrapper invite-page__icon-wrapper--error">
         <AlertCircle size={40} />
       </div>
-      <h1 className="invite-page__heading">Invalid Invite</h1>
+      <h1 className="invite-page__heading">{pageState === 'unavailable' ? 'Couldn’t load your invite' : 'Invalid Invite'}</h1>
       <p className="invite-page__description">{errorMessage}</p>
+      {pageState === 'unavailable' && <Button onClick={fetchInvite} className="invite-page__cta">Try Again</Button>}
       <Button variant="outline" onClick={() => router.push('/')} className="invite-page__cta">
         Go to Home
       </Button>
@@ -138,7 +148,7 @@ export default function InviteLandingPage() {
       </div>
       <h1 className="invite-page__heading">Already Claimed</h1>
       <p className="invite-page__description">
-        These matches have already been claimed.
+        This player profile has already been linked to an account.
       </p>
       <Button variant="outline" onClick={() => router.push('/')} className="invite-page__cta">
         Go to Home
@@ -151,27 +161,16 @@ export default function InviteLandingPage() {
     if (!invite) return null;
     return (
     <>
-      <div className="invite-page__logo">
-        <Image
-          src="/brand/lockup-on-light-640.png"
-          alt="Beach League"
-          width={180}
-          height={48}
-          sizes="180px"
-          preload
-        />
-      </div>
       <h1 className="invite-page__heading">You&rsquo;ve Been Invited!</h1>
       <p className="invite-page__description">
-        <strong>{invite.inviter_name}</strong> recorded{' '}
-        {invite.match_count === 1 ? 'a match' : 'matches'} with you on Beach League.
+        <strong>{invite.inviter_name}</strong> added you as <strong>{invite.placeholder_name}</strong> on Beach League.
       </p>
-      <div className="invite-page__match-count">
+      {invite.match_count > 0 && <div className="invite-page__match-count">
         <span className="invite-page__match-count-number">{invite.match_count}</span>
         <span className="invite-page__match-count-label">
           {invite.match_count === 1 ? 'match' : 'matches'} waiting for you
         </span>
-      </div>
+      </div>}
       {(invite.league_names?.length ?? 0) > 0 && (
         <div className="invite-page__leagues">
           {invite.league_names?.map((name: string) => (
@@ -183,12 +182,18 @@ export default function InviteLandingPage() {
     );
   };
 
+  const openAppLink = (
+    <p className="invite-page__app-link">
+      Already have the app? <a href={`beach-league://invite/${encodeURIComponent(token)}`}>Open in Beach League</a>
+    </p>
+  );
+
   /** Unauthenticated: show context + sign-up / log-in CTAs */
   const renderUnauthenticated = () => (
     <div className="invite-page__card">
       {renderInviteContext()}
       <p className="invite-page__cta-hint">
-        Sign up or log in to claim your matches.
+        Create an account or log in to claim your profile.
       </p>
       <div className="invite-page__cta-group">
         <Button onClick={handleSignUp} className="invite-page__cta">
@@ -198,6 +203,7 @@ export default function InviteLandingPage() {
           Log In
         </Button>
       </div>
+      {openAppLink}
     </div>
   );
 
@@ -205,14 +211,16 @@ export default function InviteLandingPage() {
   const renderClaimReady = () => (
     <div className="invite-page__card">
       {renderInviteContext()}
+      {currentUserPlayer?.full_name && <p className="invite-page__cta-hint">Signed in as <strong>{currentUserPlayer.full_name}</strong></p>}
       <div className="invite-page__cta-group">
         <Button onClick={handleClaim} className="invite-page__cta">
-          Claim My Matches
+          {invite?.match_count ? 'Claim My Matches' : 'Claim My Profile'}
         </Button>
-        <Button variant="ghost" onClick={() => router.push('/home')} className="invite-page__cta">
-          Cancel
+        <Button variant="ghost" onClick={handleSignOut} className="invite-page__cta">
+          Use a different account
         </Button>
       </div>
+      {openAppLink}
     </div>
   );
 
@@ -234,7 +242,7 @@ export default function InviteLandingPage() {
       <div className="invite-page__success">
         <CheckCircle size={48} />
       </div>
-      <h1 className="invite-page__heading">Matches Claimed!</h1>
+      <h1 className="invite-page__heading">{invite?.match_count ? 'Matches Claimed!' : 'Profile Claimed!'}</h1>
       <p className="invite-page__description">
         {claimResult?.message || 'Your matches have been linked to your account.'}
       </p>
@@ -251,8 +259,8 @@ export default function InviteLandingPage() {
           </ul>
         </div>
       )}
-      <Button onClick={() => router.push('/home')} className="invite-page__cta">
-        Go to Home
+      <Button onClick={() => router.push(invite?.match_count ? '/home?tab=my-games' : '/home')} className="invite-page__cta">
+        {invite?.match_count ? 'View My Games' : 'Go to Home'}
       </Button>
     </div>
   );
@@ -284,6 +292,7 @@ export default function InviteLandingPage() {
       </div>
       <h1 className="invite-page__heading">You Can&rsquo;t Claim This Profile</h1>
       <p className="invite-page__description">{claimError}</p>
+      <Button onClick={handleSignOut} className="invite-page__cta">Use a different account</Button>
       <Button variant="outline" onClick={() => router.push('/home')} className="invite-page__cta">
         Go to Home
       </Button>
@@ -295,7 +304,7 @@ export default function InviteLandingPage() {
     // Still initializing auth or loading invite
     if (isInitializing || pageState === 'loading') return renderLoading();
     // Invite fetch failed
-    if (pageState === 'error') return renderError();
+    if (pageState === 'error' || pageState === 'unavailable') return renderError();
     // Invite was already claimed
     if (invite?.status === 'claimed') return renderAlreadyClaimed();
     // Claim states
@@ -312,6 +321,7 @@ export default function InviteLandingPage() {
   return (
     <>
       <NavBar
+        showAppDownload={false}
         isLoggedIn={isAuthenticated}
         user={user}
         currentUserPlayer={currentUserPlayer}

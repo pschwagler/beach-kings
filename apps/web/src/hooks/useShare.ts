@@ -30,7 +30,7 @@ export const SHARE_TITLE = 'Beach League Invite';
 
 /** Build the share text for a given player name. */
 export const getShareText = (name: string): string =>
-  `${name} — join me on the Beach League app to claim your games`;
+  `${name} — open this link to claim your Beach League player profile`;
 
 /**
  * Detect if the device is mobile/touch-based.

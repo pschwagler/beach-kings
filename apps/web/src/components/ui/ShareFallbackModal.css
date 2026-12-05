@@ -87,3 +87,15 @@
   font-weight: 500;
   color: var(--gray-900);
 }
+
+.share-fallback__manual {
+  display: grid;
+  gap: 6px;
+  padding: 0 16px 16px;
+}
+
+.share-fallback__manual input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+}

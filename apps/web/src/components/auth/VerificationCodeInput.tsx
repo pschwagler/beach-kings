@@ -7,6 +7,7 @@ interface VerificationCodeInputProps {
   onSendCode?: (() => void) | null;
   isSubmitting?: boolean;
   placeholder?: string;
+  sendLabel?: string;
 }
 
 export default function VerificationCodeInput({
@@ -14,6 +15,7 @@ export default function VerificationCodeInput({
   onChange,
   onSendCode = null,
   isSubmitting = false,
+  sendLabel = 'Send Code',
   placeholder = '123456'
 }: VerificationCodeInputProps) {
   return (
@@ -23,6 +25,8 @@ export default function VerificationCodeInput({
         <input
           type="text"
           name="code"
+          inputMode="numeric"
+          autoComplete="one-time-code"
           className="auth-modal__input"
           placeholder={placeholder}
           value={value}
@@ -38,7 +42,7 @@ export default function VerificationCodeInput({
             disabled={isSubmitting}
           >
             <MessageCircle size={16} />
-            Send Code
+            {sendLabel}
           </button>
         )}
       </div>

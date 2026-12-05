@@ -11236,7 +11236,8 @@ button.session-stats-clickable:focus-visible {
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  min-height: calc(100vh - 60px);
+  min-height: calc(100dvh - var(--nav-main-height));
+  margin-top: var(--nav-main-height);
   padding: 40px 16px 24px;
 }
 
@@ -11253,10 +11254,6 @@ button.session-stats-clickable:focus-visible {
   text-align: center;
   gap: 16px;
   box-shadow: var(--shadow-md);
-}
-
-.invite-page__logo {
-  margin-bottom: 4px;
 }
 
 .invite-page__heading {
@@ -11315,6 +11312,26 @@ button.session-stats-clickable:focus-visible {
   font-size: 14px;
   color: var(--gray-600);
   margin: 4px 0 0;
+}
+
+.invite-page__app-link { display: none; }
+
+@media (pointer: coarse), (max-width: 768px) {
+  .invite-page__app-link {
+    display: block;
+    margin: 4px 0 0;
+    color: var(--gray-700);
+    font-size: 14px;
+  }
+
+  .invite-page__app-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--primary-dark);
+    font-weight: 600;
+    text-decoration: underline;
+  }
 }
 
 .invite-page__cta-group {

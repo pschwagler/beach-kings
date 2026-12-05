@@ -250,7 +250,7 @@ api.interceptors.response.use(
     const url = originalRequest.url || '';
 
     // Handle 403 Forbidden - show login modal
-    if (isForbidden && isBrowser) {
+    if (isForbidden && isBrowser && !isPublicAuthEndpoint(url)) {
       window.dispatchEvent(new CustomEvent('show-login-modal', {
         detail: { reason: 'forbidden' }
       }));

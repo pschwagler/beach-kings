@@ -6,6 +6,7 @@ import pytest
 from sqlalchemy import select
 
 from backend.database.models import AuthDeliveryJob, VerificationCode
+from backend.database.models.feature_flags import FeatureFlag
 from backend.services import user_service
 from backend.services.auth import auth_delivery_service, auth_delivery_worker
 from backend.services.platform import release_metadata
@@ -111,7 +112,7 @@ async def test_provider_failure_retries_without_storing_detail(monkeypatch):
         used=False,
     )
     session = AsyncMock()
-    session.get.return_value = code
+    session.get.side_effect = [code, FeatureFlag(enabled=True)]
     monkeypatch.setattr(
         auth_delivery_worker.auth_service,
         "send_sms_verification",
@@ -151,3 +152,22 @@ async def test_code_and_delivery_job_are_committed_together(db_session):
     assert job.channel == "email"
     assert job.purpose == "signup"
     assert await auth_delivery_worker.purge_old_data(db_session) == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_paused_phone_auth_cancels_queued_sms(monkeypatch):
+    session = AsyncMock()
+    session.get.side_effect = [
+        VerificationCode(
+            phone_number="+12025550101",
+            used=False,
+            expires_at=(utcnow() + auth_delivery_worker.timedelta(minutes=5)).isoformat(),
+        ),
+        FeatureFlag(enabled=False),
+    ]
+    send = AsyncMock()
+    monkeypatch.setattr(auth_delivery_worker.auth_service, "send_sms_verification", send)
+    job = AuthDeliveryJob(channel="sms", verification_code_id=1)
+    assert await auth_delivery_worker.process_job(session, job) == "canceled"
+    assert job.last_error_code == "phone_auth_disabled"
+    send.assert_not_awaited()

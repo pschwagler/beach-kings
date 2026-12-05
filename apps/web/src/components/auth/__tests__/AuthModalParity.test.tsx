@@ -1,6 +1,8 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
+const flags = vi.hoisted(() => ({ phone_auth: false }));
+vi.mock('../../../hooks/useFeatureFlags', () => ({ useFeatureFlags: () => ({ flags }) }));
 const methods = vi.hoisted(() => ({
   loginWithGoogle: vi.fn(), completeAppleLogin: vi.fn(), loginWithPassword: vi.fn(), loginWithSms: vi.fn(),
   signup: vi.fn(), sendVerificationCode: vi.fn(), verifyPhone: vi.fn(), resetPassword: vi.fn(), verifyPasswordReset: vi.fn(), confirmPasswordReset: vi.fn(),
@@ -13,12 +15,12 @@ vi.mock('../../ui/PhoneInput', () => ({ default: ({ value, onChange, onValidatio
 import AuthModal from '../AuthModal';
 import api from '../../../services/api';
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => { vi.clearAllMocks(); flags.phone_auth = false; });
 it('allows email password login without requiring a phone number', async () => {
   methods.loginWithPassword.mockResolvedValue(undefined);
   const close = vi.fn();
   render(<AuthModal isOpen onClose={close} />);
-  fireEvent.click(screen.getByRole('radio', { name: 'Email' }));
+  expect(screen.queryByRole('radio', { name: 'Phone number' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'person@example.com' } });
   fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
@@ -27,7 +29,9 @@ it('allows email password login without requiring a phone number', async () => {
 });
 
 it('retains an accessible phone field for the SMS login flow', () => {
+  flags.phone_auth = true;
   render(<AuthModal isOpen />);
+  fireEvent.click(screen.getByRole('radio', { name: 'Phone number' }));
   fireEvent.click(screen.getByRole('button', { name: /text code instead/ }));
   expect(screen.getByRole('textbox', { name: 'Phone' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /password instead/ })).toBeInTheDocument();
@@ -36,14 +40,14 @@ it('retains an accessible phone field for the SMS login flow', () => {
 it('renders structured provider errors as safe text without crashing', async () => {
   methods.loginWithPassword.mockRejectedValue({ response: { data: { detail: { code: 'CONFLICT', message: 'Use your original sign-in method.' } } } });
   render(<AuthModal isOpen />);
-  fireEvent.change(screen.getByRole('textbox', { name: 'Phone' }), { target: { value: '+15555550123' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'test@example.com' } });
   fireEvent.click(screen.getByRole('button', { name: 'Log In' }));
   expect(await screen.findByText('Use your original sign-in method.')).toBeInTheDocument();
 });
 
 it('completes email signup, resend and verification without any phone input', async () => {
   vi.mocked(api.post).mockResolvedValue({ data: { eligibility_token: 'test-eligibility' } });
-  methods.signup.mockResolvedValue({ email: 'person@example.com' });
+  methods.signup.mockResolvedValue({});
   methods.verifyPhone.mockResolvedValue({ profile_complete: true });
   const close = vi.fn();
   render(<AuthModal isOpen mode="sign-up" onClose={close} />);
@@ -51,18 +55,23 @@ it('completes email signup, resend and verification without any phone input', as
   fireEvent.change(screen.getByRole('textbox', { name: 'State code' }), { target: { value: 'NY' } });
   fireEvent.change(screen.getByRole('combobox', { name: 'Age range' }), { target: { value: 'adult' } });
   fireEvent.click(screen.getByRole('button', { name: 'Continue to account details' }));
-  fireEvent.click(await screen.findByRole('radio', { name: 'Email' }));
+  await screen.findByRole('textbox', { name: 'Email' });
+  expect(screen.queryByRole('radio', { name: 'Phone number' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: /First Name/ }), { target: { value: 'Test' } });
   fireEvent.change(screen.getByRole('textbox', { name: /Last Name/ }), { target: { value: 'Player' } });
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'person@example.com' } });
   fireEvent.change(screen.getByLabelText('Password', { exact: true }), { target: { value: 'test-password' } });
   fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
   await waitFor(() => expect(methods.signup).toHaveBeenCalledWith(expect.objectContaining({ phoneNumber: undefined, email: 'person@example.com', eligibilityToken: 'test-eligibility' })));
-  fireEvent.click(await screen.findByRole('button', { name: 'Send Code' }));
-  await waitFor(() => expect(methods.sendVerificationCode).toHaveBeenCalledWith('person@example.com'));
+  fireEvent.click(await screen.findByRole('button', { name: 'Change email' }));
+  expect(screen.getByRole('textbox', { name: /First Name/ })).toHaveValue('Test');
+  fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'corrected@example.com' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Create Account' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Resend code' }));
+  await waitFor(() => expect(methods.sendVerificationCode).toHaveBeenCalledWith('corrected@example.com'));
   fireEvent.change(screen.getByRole('textbox', { name: /Verification Code/ }), { target: { value: '123456' } });
   fireEvent.click(screen.getByRole('button', { name: 'Verify Account' }));
-  await waitFor(() => expect(methods.verifyPhone).toHaveBeenCalledWith('person@example.com', '123456'));
+  await waitFor(() => expect(methods.verifyPhone).toHaveBeenCalledWith('corrected@example.com', '123456'));
   expect(close).toHaveBeenCalled();
 });
 
@@ -71,7 +80,7 @@ it('completes email recovery through code verification and a new password', asyn
   methods.verifyPasswordReset.mockResolvedValue({ reset_token: 'test-reset' });
   methods.confirmPasswordReset.mockResolvedValue({});
   render(<AuthModal isOpen mode="reset-password" />);
-  fireEvent.click(screen.getByRole('radio', { name: 'Email' }));
+  expect(screen.queryByRole('radio', { name: 'Phone number' })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'person@example.com' } });
   fireEvent.click(screen.getByRole('button', { name: 'Send Code' }));
   await waitFor(() => expect(methods.resetPassword).toHaveBeenCalledWith('person@example.com'));

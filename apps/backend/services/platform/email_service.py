@@ -8,6 +8,7 @@ import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from dotenv import load_dotenv
 from backend.services import settings_service
+from backend.services.auth.auth_service import DEPLOYED_ENVIRONMENTS
 from backend.utils.constants import APP_NAME
 
 # Load environment variables
@@ -210,16 +211,14 @@ async def _send_code_email(
     """
     Generic helper to send a plain-text email via Resend.
 
-    In dev or when email is disabled / Resend is unconfigured, the call is
-    logged and the function returns True so signup/reset flows succeed locally.
+    Local environments can stub delivery. Production requires an enabled provider.
     """
     enable_email = await is_enabled(session)
-    if not enable_email:
-        logger.info("Email disabled; verification delivery skipped")
-        return True
-
-    if not RESEND_API_KEY:
-        logger.warning("Verification email provider is not configured; delivery stubbed")
+    if not enable_email or not RESEND_API_KEY:
+        if os.getenv("ENV", "development").lower() in DEPLOYED_ENVIRONMENTS:
+            logger.error("Verification email delivery unavailable")
+            return False
+        logger.info("Local verification email delivery skipped")
         return True
 
     try:

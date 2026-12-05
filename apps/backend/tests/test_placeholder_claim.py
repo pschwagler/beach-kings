@@ -13,16 +13,19 @@ Tests:
 - Edge cases: already-claimed, invalid token, double-claim
 """
 
+import asyncio
 import re
 
 import pytest
 import pytest_asyncio
 from unittest.mock import AsyncMock, patch
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from backend.database.models import (
     Player,
     PlayerInvite,
+    PartnershipStats,
     InviteStatus,
     League,
     LeagueMember,
@@ -296,7 +299,7 @@ class TestClaimNewUser:
         ph = placeholder_with_invite
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             result = await placeholder_service.claim_invite(
                 db_session, ph.invite_token, claiming_user
             )
@@ -318,7 +321,7 @@ class TestClaimNewUser:
         ph = placeholder_with_invite
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         invite_result = await db_session.execute(
@@ -363,7 +366,7 @@ class TestClaimMerge:
         match_id = match.id
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             result = await placeholder_service.claim_invite(
                 db_session, ph.invite_token, claiming_user
             )
@@ -399,7 +402,7 @@ class TestClaimMerge:
         await db_session.commit()
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         deleted = await db_session.get(Player, ph.player_id)
@@ -426,7 +429,7 @@ class TestClaimMerge:
         await db_session.commit()
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Target should now be a participant
@@ -480,7 +483,7 @@ class TestClaimConflicts:
             placeholder_service.MergeConflictError, match=re.escape(expected_message)
         ):
             with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-                mock_queue.return_value.enqueue_calculation = AsyncMock()
+                mock_queue.return_value.stage_calculation = AsyncMock()
                 await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
     @pytest.mark.asyncio
@@ -509,7 +512,7 @@ class TestClaimConflicts:
 
         with pytest.raises(placeholder_service.MergeConflictError):
             with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-                mock_queue.return_value.enqueue_calculation = AsyncMock()
+                mock_queue.return_value.stage_calculation = AsyncMock()
                 await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Placeholder should still exist
@@ -555,7 +558,7 @@ class TestFlipRankedStatus:
 
         # Claim as new user (no existing player → placeholder becomes real)
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         updated = await db_session.get(Match, match_id)
@@ -589,7 +592,7 @@ class TestFlipRankedStatus:
 
         # Claim only ph1 (as new user)
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph1.invite_token, claiming_user)
 
         updated = await db_session.get(Match, match_id)
@@ -619,18 +622,16 @@ class TestFlipRankedStatus:
         await db_session.commit()
         match_id = match.id
 
-        # Claim ph1
-        with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
-            await placeholder_service.claim_invite(db_session, ph1.invite_token, claiming_user)
+        sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
 
-        # Claim ph2 with different user
-        with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
-            await placeholder_service.claim_invite(db_session, ph2.invite_token, third_user)
+        async def claim(token, user_id):
+            async with sessions() as session:
+                return await placeholder_service.claim_invite(session, token, user_id)
 
-        updated = await db_session.get(Match, match_id)
-        assert updated.is_ranked is True
+        await asyncio.gather(
+            claim(ph1.invite_token, claiming_user), claim(ph2.invite_token, third_user)
+        )
+        assert await db_session.scalar(select(Match.is_ranked).where(Match.id == match_id)) is True
 
     @pytest.mark.asyncio
     async def test_stays_unranked_when_intent_is_unranked(
@@ -659,7 +660,7 @@ class TestFlipRankedStatus:
 
         # Claim as new user → placeholder becomes real
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         updated = await db_session.get(Match, match_id)
@@ -689,7 +690,7 @@ class TestLeagueMembershipOnClaim:
         ph = placeholder_in_league
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         lm_result = await db_session.execute(
@@ -725,7 +726,7 @@ class TestLeagueMembershipOnClaim:
         await db_session.commit()
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Only one membership should remain (the existing admin one)
@@ -765,7 +766,7 @@ class TestNotificationOnClaim:
         ph = placeholder_with_invite
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         notif_result = await db_session.execute(
@@ -802,7 +803,7 @@ class TestStatsRecalcOnClaim:
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
             mock_enqueue = AsyncMock()
-            mock_queue.return_value.enqueue_calculation = mock_enqueue
+            mock_queue.return_value.stage_calculation = mock_enqueue
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Should have been called at least twice: global + league
@@ -821,6 +822,68 @@ class TestClaimEdgeCases:
     """Edge case tests for claim_invite."""
 
     @pytest.mark.asyncio
+    async def test_competing_claims_link_one_account(
+        self, db_session, claiming_user, third_user, placeholder_with_invite
+    ):
+        sessions = async_sessionmaker(db_session.bind, expire_on_commit=False)
+        ph = placeholder_with_invite
+
+        async def claim(user_id):
+            async with sessions() as session:
+                try:
+                    await placeholder_service.claim_invite(session, ph.invite_token, user_id)
+                    return user_id
+                except placeholder_service.InviteAlreadyClaimedError:
+                    return None
+
+        outcomes = await asyncio.gather(claim(claiming_user), claim(third_user))
+        winners = [user_id for user_id in outcomes if user_id is not None]
+        assert len(winners) == 1
+        assert (
+            await db_session.scalar(select(Player.user_id).where(Player.id == ph.player_id))
+            == winners[0]
+        )
+
+    @pytest.mark.asyncio
+    async def test_claim_two_profiles_and_retry(
+        self,
+        db_session,
+        claiming_user,
+        creator_player,
+        placeholder_in_league,
+        placeholder_with_invite,
+    ):
+        first, second = placeholder_in_league, placeholder_with_invite
+        db_session.add(PartnershipStats(player_id=creator_player.id, partner_id=second.player_id))
+        await db_session.commit()
+        with patch("backend.services.stats.stats_queue.get_stats_queue") as queue:
+            enqueue = queue.return_value.stage_calculation = AsyncMock()
+            result = await placeholder_service.claim_invite(
+                db_session, first.invite_token, claiming_user
+            )
+            assert result.player_id == first.player_id
+            assert (
+                await db_session.scalar(
+                    select(LeagueMember.role).where(LeagueMember.player_id == result.player_id)
+                )
+                == "member"
+            )
+            merged = await placeholder_service.claim_invite(
+                db_session, second.invite_token, claiming_user
+            )
+            assert merged.player_id == result.player_id
+            enqueue.reset_mock()
+            for ph in (first, second):
+                retry = await placeholder_service.claim_invite(
+                    db_session, ph.invite_token, claiming_user
+                )
+                assert retry.success and retry.player_id == result.player_id
+                preview = await placeholder_service.get_invite_details(db_session, ph.invite_token)
+                assert preview.status == "claimed"
+                assert preview.league_names == [] and preview.placeholder_name == ""
+            enqueue.assert_not_awaited()
+
+    @pytest.mark.asyncio
     async def test_already_claimed_rejected(
         self, db_session, creator_player, claiming_user, placeholder_with_invite
     ):
@@ -829,7 +892,7 @@ class TestClaimEdgeCases:
 
         # First claim
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Second claim attempt
@@ -841,7 +904,7 @@ class TestClaimEdgeCases:
 
         with pytest.raises(ValueError, match="already been claimed"):
             with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-                mock_queue.return_value.enqueue_calculation = AsyncMock()
+                mock_queue.return_value.stage_calculation = AsyncMock()
                 await placeholder_service.claim_invite(db_session, ph.invite_token, second_user)
 
     @pytest.mark.asyncio
@@ -858,7 +921,7 @@ class TestClaimEdgeCases:
         ph = placeholder_in_league
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             result = await placeholder_service.claim_invite(
                 db_session, ph.invite_token, claiming_user
             )
@@ -873,7 +936,7 @@ class TestClaimEdgeCases:
         ph = placeholder_with_invite
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             result = await placeholder_service.claim_invite(
                 db_session, ph.invite_token, claiming_user
             )
@@ -908,7 +971,7 @@ class TestClaimEdgeCases:
         match_id = match.id
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         updated = await db_session.get(Match, match_id)
@@ -942,7 +1005,7 @@ class TestClaimEdgeCases:
         await db_session.commit()
 
         with patch("backend.services.stats.stats_queue.get_stats_queue") as mock_queue:
-            mock_queue.return_value.enqueue_calculation = AsyncMock()
+            mock_queue.return_value.stage_calculation = AsyncMock()
             await placeholder_service.claim_invite(db_session, ph.invite_token, claiming_user)
 
         # Only one session participant should remain for target

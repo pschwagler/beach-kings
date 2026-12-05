@@ -30,6 +30,7 @@ interface ShareFallbackModalProps {
  */
 export default function ShareFallbackModal({ isOpen, onClose, name, url, text }: ShareFallbackModalProps) {
   const [copied, setCopied] = useState(false);
+  const [manualCopy, setManualCopy] = useState(false);
 
   const shareText = text || getShareText(name ?? '');
 
@@ -39,7 +40,7 @@ export default function ShareFallbackModal({ isOpen, onClose, name, url, text }:
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard not available
+      setManualCopy(true);
     }
   }, [url]);
 
@@ -75,6 +76,13 @@ export default function ShareFallbackModal({ isOpen, onClose, name, url, text }:
             &times;
           </button>
         </div>
+
+        {manualCopy && (
+          <label className="share-fallback__manual">
+            Select and copy your invite link
+            <input readOnly value={url} onFocus={event => event.target.select()} />
+          </label>
+        )}
 
         <div className="share-fallback__grid">
           <button

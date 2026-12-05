@@ -109,6 +109,7 @@ def make_client_with_auth(monkeypatch, phone="+10000000000", user_id=1):
 # ============================================================================
 
 
+@pytest.mark.usefixtures("phone_auth_enabled")
 class TestAuthEndpoints:
     """Tests for authentication endpoints."""
 

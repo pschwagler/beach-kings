@@ -5,6 +5,11 @@
  * Google + Apple OAuth buttons.
  */
 
+let mockPhoneEnabled = true;
+jest.mock('@/features/feature-flags/queries', () => ({
+  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
+}));
+
 import React from 'react';
 import { render, fireEvent, waitFor } from '@testing-library/react-native';
 import { Alert, KeyboardAvoidingView } from 'react-native';
@@ -317,4 +322,15 @@ describe('LoginScreen', () => {
     fireEvent.press(getByLabelText('Show password'));
     expect(getByLabelText('Hide password')).toBeTruthy();
   });
+});
+
+it('keeps email login available while phone sign-in is paused', () => {
+  mockPhoneEnabled = false;
+  try {
+    const screen = render(<LoginScreen />);
+    expect(screen.getByPlaceholderText('Email')).toBeTruthy();
+    expect(screen.queryByLabelText('Log in with phone')).toBeNull();
+  } finally {
+    mockPhoneEnabled = true;
+  }
 });

@@ -63,55 +63,22 @@ test.describe('Placeholder share invite icon in recent games', () => {
       league_id: leagueId,
     });
 
-    // --- Navigate to /home?tab=my-games ---
-    // Direct URL navigation is reliable for this tab (not subject to the
-    // Suspense/hydration issue that affects the friends tab).
-    // Register response waiters BEFORE navigation so we don't race against them.
-    // Both requests fire as soon as the component mounts, so the promises must
-    // be created before page.goto().
-    const matchHistoryResponsePromise = page.waitForResponse(
-      (resp) =>
-        resp.url().includes('/api/players/') &&
-        resp.url().includes('/match-history'),
-      { timeout: 15000 },
-    );
-
-    const inviteUrlResponsePromise = page.waitForResponse(
-      (resp) => resp.url().includes('/invite-url'),
-      { timeout: 15000 },
-    );
-
-    await Promise.all([
-      page.waitForResponse(
-        (resp) => resp.url().includes('/api/auth/me'),
-        { timeout: 15000 },
-      ),
-      page.goto('/home?tab=my-games'),
-    ]);
-
-    // Wait for the "Recent games" section heading to be visible
-    await page.waitForSelector('.my-games-tab-section-title', {
-      state: 'visible',
-      timeout: 15000,
+    // Exercise the copy fallback available in mobile browsers and embedded
+    // browsers that deny clipboard access.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { value: undefined });
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText: async () => { throw new Error('Clipboard unavailable'); } },
+      });
     });
-
-    // The MyGamesTab calls getPlayerMatchHistory which hits /api/players/{id}/match-history.
-    // Wait for that response to confirm data has loaded.
-    await matchHistoryResponsePromise;
-
-    // Wait for at least one share invite icon to appear in the DOM.
-    // The icon is rendered only when IsPlaceholder=true for a player in the match row.
-    await page.waitForSelector('.share-invite-icon', {
-      state: 'visible',
-      timeout: 15000,
+    await page.goto('/home?tab=my-games');
+    const shareIcon = page.getByRole('button', {
+      name: `Invite ${placeholderName1} to the Beach League app`, exact: true,
     });
-
-    // --- Core assertion ---
-    // The button starts disabled (inviteUrl === null) and becomes enabled once
-    // GET /api/players/{id}/invite-url resolves successfully.
-    await inviteUrlResponsePromise;
-
-    const shareIcon = page.locator('.share-invite-icon').first();
-    await expect(shareIcon).toBeEnabled({ timeout: 10000 });
+    await expect(shareIcon).toBeEnabled();
+    await shareIcon.click();
+    const dialog = page.getByRole('dialog', { name: 'Invite player to the Beach League app' });
+    await dialog.getByRole('button', { name: 'Copy Link' }).click();
+    await expect(dialog.getByLabel('Select and copy your invite link')).toHaveValue(ph1.invite_url);
   });
 });

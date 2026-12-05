@@ -1,3 +1,4 @@
+import { useFeatureFlag } from '@/features/feature-flags/queries';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   View,
@@ -37,13 +38,21 @@ type Step = 'request' | 'otp' | 'newPassword' | 'success';
 type Method = 'email' | 'phone';
 
 export default function ForgotPasswordScreen(): React.ReactNode {
+  const { enabled: phoneEnabled } = useFeatureFlag('phone_auth');
   const router = useRouter();
   const palette = usePaletteColors();
 
   const confirmPasswordRef = useRef<TextInput>(null);
 
-  const [method, setMethod] = useState<Method>('email');
+  const [chosenMethod, setMethod] = useState<Method>('email');
   const [step, setStep] = useState<Step>('request');
+  const method = phoneEnabled ? chosenMethod : 'email';
+  useEffect(() => {
+    if (!phoneEnabled && chosenMethod === 'phone') {
+      setMethod('email');
+      setStep('request');
+    }
+  }, [phoneEnabled, chosenMethod]);
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [resetToken, setResetToken] = useState('');
@@ -224,7 +233,7 @@ export default function ForgotPasswordScreen(): React.ReactNode {
                   : "Enter your phone number and we'll send you a code to reset it."}
               </AppText>
 
-              <View className="flex-row bg-surface rounded-card p-xs">
+              {phoneEnabled && <View className="flex-row bg-surface rounded-card p-xs">
                 <Pressable
                   onPress={() => setMethod('email')}
                   accessibilityRole="button"
@@ -259,7 +268,7 @@ export default function ForgotPasswordScreen(): React.ReactNode {
                     Phone
                   </AppText>
                 </Pressable>
-              </View>
+              </View>}
 
               <View className="bg-surface rounded-card p-lg gap-md">
                 <View
@@ -293,6 +302,7 @@ export default function ForgotPasswordScreen(): React.ReactNode {
                   />
                 </View>
                 <View
+                  accessibilityElementsHidden={method !== 'phone'}
                   style={method === 'phone' ? undefined : { display: 'none' }}
                 >
                   <Controller

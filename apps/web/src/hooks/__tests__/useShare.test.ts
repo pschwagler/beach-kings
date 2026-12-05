@@ -13,13 +13,13 @@ import useShare, { SHARE_TITLE, getShareText } from '../useShare';
 describe('getShareText', () => {
   it('returns the correct share text format', () => {
     expect(getShareText('Alice')).toBe(
-      'Alice — join me on the Beach League app to claim your games',
+      'Alice — open this link to claim your Beach League player profile',
     );
   });
 
   it('handles names with special characters', () => {
     expect(getShareText('O\'Brien')).toBe(
-      "O'Brien — join me on the Beach League app to claim your games",
+      "O'Brien — open this link to claim your Beach League player profile",
     );
   });
 });
