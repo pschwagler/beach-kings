@@ -69,7 +69,7 @@ export default function CourtRating({
   return (
     <View
       testID={testID}
-      className="flex-row items-center gap-2"
+      className="shrink flex-row flex-wrap items-center gap-2"
       accessible
       accessibilityLabel={formatRatingLabel(rating)}
     >

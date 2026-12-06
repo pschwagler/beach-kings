@@ -6,7 +6,7 @@
  *   - Error state renders on fetch failure, retry works
  *   - Court header renders (name, city, badges)
  *   - Rating bar renders
- *   - Action row: Check In + Add to My Courts buttons
+ *   - Check-in and Home Courts actions
  *   - Court Info section renders
  *   - Photos section renders
  *   - Reviews section renders
@@ -14,8 +14,8 @@
  */
 
 import React from 'react';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -24,9 +24,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 const mockPush = jest.fn();
 const mockBack = jest.fn();
 const mockReplace = jest.fn();
+const mockShowToast = jest.fn();
+let mockUserId = 7;
 
 jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 7 }, isAuthenticated: true }),
+  useAuth: () => ({ user: mockUserId > 0 ? { id: mockUserId } : null, isAuthenticated: mockUserId > 0 }),
+}));
+
+jest.mock('@/contexts/ToastContext', () => ({
+  useToast: () => ({ showToast: mockShowToast }),
 }));
 
 jest.mock('expo-router', () => {
@@ -34,6 +40,7 @@ jest.mock('expo-router', () => {
   const { View } = require('react-native');
   return {
     useFocusEffect: jest.fn(),
+    useIsFocused: () => true,
     useRouter: () => ({ push: mockPush, back: mockBack, replace: mockReplace }),
     useLocalSearchParams: () => ({ id: '1' }),
     Redirect: ({ href }: { href: string }) => <View testID={`redirect-${href}`} />,
@@ -99,6 +106,11 @@ const mockGetCourtById = jest.fn();
 const mockGetCurrentUserPlayer = jest.fn();
 const mockGetCourtCheckIns = jest.fn();
 const mockCheckInToCourt = jest.fn();
+const mockGetMyCourtCheckIn = jest.fn();
+const mockSaveCourt = jest.fn();
+const mockUnsaveCourt = jest.fn();
+const mockGetCourts = jest.fn();
+const mockGetPlayerHomeCourts = jest.fn();
 
 jest.mock('@/lib/api', () => ({
   api: {
@@ -107,6 +119,11 @@ jest.mock('@/lib/api', () => ({
       mockGetCurrentUserPlayer(...args),
     getCourtCheckIns: (...args: unknown[]) => mockGetCourtCheckIns(...args),
     checkInToCourt: (...args: unknown[]) => mockCheckInToCourt(...args),
+    getMyCourtCheckIn: (...args: unknown[]) => mockGetMyCourtCheckIn(...args),
+    saveCourt: (...args: unknown[]) => mockSaveCourt(...args),
+    unsaveCourt: (...args: unknown[]) => mockUnsaveCourt(...args),
+    getCourts: (...args: unknown[]) => mockGetCourts(...args),
+    getPlayerHomeCourts: (...args: unknown[]) => mockGetPlayerHomeCourts(...args),
   },
 }));
 
@@ -118,6 +135,7 @@ jest.mock('@/components/ui/icons', () => {
     ChevronRightIcon: makeIcon('ChevronRightIcon'),
     ChevronLeftIcon: makeIcon('ChevronLeftIcon'),
     ArrowLeftIcon: makeIcon('ArrowLeftIcon'),
+    HeartIcon: makeIcon('HeartIcon'),
   };
 });
 
@@ -153,11 +171,16 @@ jest.mock('@/utils/maps', () => ({
 // ---------------------------------------------------------------------------
 
 import CourtDetailRoute from '../../../../app/(stack)/court/[id]';
+import { courtKeys, courtQueries } from '@/features/courts';
+import { playerKeys, playerQueries } from '@/features/player';
 
-function renderScreen() {
-  const client = new QueryClient({
+function createClient() {
+  return new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
   });
+}
+
+function renderScreen(client = createClient()) {
   return render(
     <QueryClientProvider client={client}>
       <CourtDetailRoute />
@@ -238,18 +261,17 @@ const MOCK_COURT_VENICE = {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUserId = 7;
   mockHapticMedium.mockResolvedValue(undefined);
   mockGetCourtById.mockResolvedValue(MOCK_COURT);
-  mockGetCurrentUserPlayer.mockResolvedValue(null);
-  // Aggregate check-in resolution is covered by useCourtCheckIn.test.ts. Keep
-  // it pending here so this route suite has no secondary async update racing
-  // its court-detail assertions and teardown.
-  mockGetCourtCheckIns.mockReturnValue(new Promise(() => {}));
+  mockGetCurrentUserPlayer.mockResolvedValue({ id: 42 });
+  mockGetCourtCheckIns.mockResolvedValue({ total: 0, breakdown: [] });
+  mockGetMyCourtCheckIn.mockResolvedValue(null);
   mockCheckInToCourt.mockResolvedValue({
     id: 1,
     court_id: 1,
-    checked_in_at: '2026-06-21T10:00:00Z',
-    expires_at: '2026-06-21T14:00:00Z',
+    checked_in_at: new Date().toISOString(),
+    expires_at: new Date(Date.now() + 4 * 60 * 60_000).toISOString(),
   });
 });
 
@@ -382,16 +404,13 @@ describe('CourtDetailScreen — court content', () => {
 
   it('renders check-in button', async () => {
     renderScreen();
-    await waitFor(() => {
-      expect(screen.getByTestId('check-in-btn-1')).toBeTruthy();
-    });
+    expect(await screen.findByRole('button', { name: 'Check In' })).toBeEnabled();
   });
 
-  it('renders add-to-my-courts button', async () => {
+  it('renders an accessible unselected Home Courts toggle in the court header', async () => {
     renderScreen();
-    await waitFor(() => {
-      expect(screen.getByTestId('add-court-btn-1')).toBeTruthy();
-    });
+    const toggle = await screen.findByRole('button', { name: 'Add to Home Courts', selected: false });
+    expect(toggle).toBeEnabled();
   });
 
   it('renders court info section', async () => {
@@ -459,6 +478,219 @@ describe('CourtDetailScreen — court content', () => {
     await waitFor(() => {
       expect(screen.getByText('1 Manhattan Beach Blvd')).toBeTruthy();
     });
+  });
+});
+
+describe('CourtDetailScreen — attendance and Home Courts', () => {
+  it('updates the count and renders the server expiry on a fresh route mount', async () => {
+    const expiresAt = new Date(Date.now() + 4 * 60 * 60_000).toISOString();
+    mockCheckInToCourt.mockImplementation(async () => {
+      mockGetMyCourtCheckIn.mockResolvedValue({ court_id: 1, expires_at: expiresAt });
+      mockGetCourtCheckIns.mockResolvedValue({ total: 1, breakdown: [{ level: 'A', gender: null, count: 1 }] });
+      return { court_id: 1, expires_at: expiresAt };
+    });
+    const client = createClient();
+    const first = renderScreen(client);
+    expect(await screen.findByText('No active check-ins')).toBeTruthy();
+    fireEvent.press(await screen.findByRole('button', { name: 'Check In' }));
+
+    expect(await screen.findByText('1 player checked in')).toBeTruthy();
+    expect(screen.getByText('A · 1')).toBeTruthy();
+    expect(screen.getByText(/^Checked in until/)).toBeTruthy();
+    expect(mockCheckInToCourt).toHaveBeenCalledWith(1);
+    expect(client.getQueryData(courtKeys.myCheckIn(7))).toEqual({ court_id: 1, expires_at: expiresAt });
+    expect(client.getQueryData(courtKeys.myCheckIn(8))).toBeUndefined();
+    expect(mockGetCourtCheckIns).toHaveBeenCalledWith('manhattan-beach', expect.objectContaining({ signal: expect.any(AbortSignal) }));
+
+    first.unmount();
+    renderScreen();
+    expect(await screen.findByText(/^Checked in until/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check In' })).toBeNull();
+  });
+
+  it.each([
+    { court_id: 2, expires_at: new Date(Date.now() + 60_000).toISOString() },
+    { court_id: 1, expires_at: new Date(Date.now() - 60_000).toISOString() },
+  ])('permits check-in with an expired check-in or one at another court', async (status) => {
+    mockGetMyCourtCheckIn.mockResolvedValue(status);
+    renderScreen();
+    expect(await screen.findByRole('button', { name: 'Check In' })).toBeEnabled();
+  });
+
+  it('clears the active status at expiry even while the next read is pending', async () => {
+    jest.useFakeTimers();
+    try {
+      const expiresAt = new Date(Date.now() + 1_000).toISOString();
+      mockGetMyCourtCheckIn.mockResolvedValueOnce({ court_id: 1, expires_at: expiresAt });
+      mockGetMyCourtCheckIn.mockReturnValue(new Promise(() => {}));
+      renderScreen();
+      expect(await screen.findByText(/^Checked in until/)).toBeTruthy();
+
+      act(() => { jest.advanceTimersByTime(1_100); });
+      expect(screen.getByRole('button', { name: 'Check In' })).toBeEnabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('refreshes attendance even when the initial count read raced with check-in', async () => {
+    let resolveOldRead: (value: { total: number; breakdown: [] }) => void = () => {};
+    mockGetCourtCheckIns.mockReturnValueOnce(new Promise((resolve) => { resolveOldRead = resolve; }));
+    renderScreen();
+    expect(await screen.findByText('Loading attendance…')).toBeTruthy();
+    mockGetCourtCheckIns.mockResolvedValue({ total: 1, breakdown: [] });
+    fireEvent.press(await screen.findByRole('button', { name: 'Check In' }));
+
+    expect(await screen.findByText('1 player checked in')).toBeTruthy();
+    await act(async () => { resolveOldRead({ total: 0, breakdown: [] }); });
+    expect(screen.getByText('1 player checked in')).toBeTruthy();
+    expect(mockGetCourtCheckIns).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(['at another court', 'cleared'])('keeps newer status %s over an older receipt', async (state) => {
+    const original = { court_id: 1, expires_at: new Date(Date.now() + 4 * 60 * 60_000).toISOString() };
+    const newer = state === 'cleared' ? null : { court_id: 2, expires_at: original.expires_at };
+    let finishCheckIn: (value: typeof original) => void = () => {};
+    mockCheckInToCourt.mockReturnValueOnce(new Promise(resolve => { finishCheckIn = resolve; }));
+    const client = createClient();
+    renderScreen(client);
+    fireEvent.press(await screen.findByRole('button', { name: 'Check In' }));
+    await screen.findByText('Checking in…');
+
+    let finishRead: (value: typeof newer) => void = () => {};
+    mockGetMyCourtCheckIn.mockReturnValue(new Promise(resolve => { finishRead = resolve; }));
+    await act(async () => {
+      client.setQueryData(courtKeys.myCheckIn(7), newer);
+      finishCheckIn(original);
+    });
+    expect(await screen.findByRole('button', { name: 'Loading your check-in status…' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Check In' })).toBeNull();
+    expect(client.getQueryData(courtKeys.myCheckIn(7))).toEqual(newer);
+    await act(async () => { finishRead(newer); });
+    expect(await screen.findByRole('button', { name: 'Check In' })).toBeEnabled();
+  });
+
+  it('keeps attendance errors distinct from zero and retries them', async () => {
+    mockGetCourtCheckIns.mockRejectedValueOnce(new Error('Attendance unavailable'));
+    renderScreen();
+    const retry = await screen.findByRole('button', { name: 'Retry. Could not load attendance.' });
+    expect(screen.queryByText('No active check-ins')).toBeNull();
+    fireEvent.press(retry);
+    expect(await screen.findByText('No active check-ins')).toBeTruthy();
+  });
+
+  it('blocks a duplicate check-in while status is loading or unavailable', async () => {
+    let failStatus: (error: Error) => void = () => {};
+    mockGetMyCourtCheckIn.mockReturnValueOnce(new Promise((_, reject) => { failStatus = reject; }));
+    renderScreen();
+    expect(await screen.findByText('Loading your check-in status…')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Check In' })).toBeNull();
+
+    failStatus(new Error('Status unavailable'));
+    fireEvent.press(await screen.findByRole('button', { name: 'Retry. Could not load your check-in status.' }));
+    expect(await screen.findByRole('button', { name: 'Check In' })).toBeEnabled();
+  });
+
+  it('reports a check-in mutation failure and allows retrying', async () => {
+    mockCheckInToCourt.mockRejectedValueOnce(new Error('Check-in unavailable'));
+    renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Check In' }));
+
+    expect(await screen.findByText('Could not check in. Please try again.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check In' })).toBeEnabled();
+  });
+
+  it('refreshes attendance and personal status with the court', async () => {
+    renderScreen();
+    await screen.findByRole('button', { name: 'Check In' });
+    expect(await screen.findByText('No active check-ins')).toBeTruthy();
+    mockGetCourtCheckIns.mockResolvedValue({ total: 2, breakdown: [] });
+    fireEvent(screen.getByRole('button', { name: 'Refresh content' }), 'accessibilityTap');
+    expect(await screen.findByText('2 players checked in')).toBeTruthy();
+    expect(mockGetCourtById).toHaveBeenCalledTimes(2);
+    expect(mockGetMyCourtCheckIn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reconciles already-open My Courts and cached Profile Home Courts on save and removal', async () => {
+    let saved = false;
+    const originalHomeCourts = [{ id: 9, position: 0 }, { id: 10, position: 4 }];
+    const addedCourt = { id: 1, position: 5 };
+    mockGetCourtById.mockImplementation(async () => ({ ...MOCK_COURT, is_saved: saved }));
+    mockGetCourts.mockImplementation(async () => [{ ...MOCK_COURT, is_saved: saved }]);
+    mockGetPlayerHomeCourts.mockImplementation(async () => saved ? [...originalHomeCourts, addedCourt] : originalHomeCourts);
+    mockSaveCourt.mockImplementation(async () => {
+      saved = true;
+      return { court_id: 1, saved };
+    });
+    mockUnsaveCourt.mockImplementation(async () => {
+      saved = false;
+      return { court_id: 1, saved };
+    });
+    const client = createClient();
+    await client.prefetchQuery(playerQueries.homeCourts(7, 42));
+    const catalog = new QueryObserver(client, courtQueries.catalog(7, null));
+    const unsubscribe = catalog.subscribe(() => {});
+    const otherUserKey = playerKeys.homeCourts(8, 43);
+    client.setQueryData(otherUserKey, [{ id: 3 }]);
+    try {
+      renderScreen(client);
+      fireEvent.press(await screen.findByRole('button', { name: 'Add to Home Courts', selected: false }));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Remove from Home Courts', selected: true })).toBeEnabled();
+        expect(catalog.getCurrentResult().data?.[0].is_saved).toBe(true);
+        expect(client.getQueryData(playerKeys.homeCourts(7, 42))).toEqual([...originalHomeCourts, addedCourt]);
+      });
+      expect(mockSaveCourt).toHaveBeenCalledWith(1);
+      expect(mockShowToast).toHaveBeenCalledWith('Added to Home Courts.', 'success');
+
+      fireEvent.press(screen.getByRole('button', { name: 'Remove from Home Courts' }));
+      await waitFor(() => {
+        expect(screen.getByRole('button', { name: 'Add to Home Courts', selected: false })).toBeEnabled();
+        expect(catalog.getCurrentResult().data?.[0].is_saved).toBe(false);
+        expect(client.getQueryData(playerKeys.homeCourts(7, 42))).toEqual(originalHomeCourts);
+      });
+      expect(mockUnsaveCourt).toHaveBeenCalledWith(1);
+      expect(client.getQueryData(otherUserKey)).toEqual([{ id: 3 }]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('reports a failed save and keeps the heart unselected', async () => {
+    mockSaveCourt.mockRejectedValueOnce(new Error('Save unavailable'));
+    renderScreen();
+    fireEvent.press(await screen.findByRole('button', { name: 'Add to Home Courts', selected: false }));
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith('Could not update Home Courts. Please try again.', 'error'));
+    expect(screen.getByRole('button', { name: 'Add to Home Courts', selected: false })).toBeEnabled();
+  });
+
+  it('refreshes a directory read that was already in flight when the court was saved', async () => {
+    let resolveOldRead: (value: Array<typeof MOCK_COURT>) => void = () => {};
+    mockGetCourts.mockReturnValueOnce(new Promise((resolve) => { resolveOldRead = resolve; }));
+    mockGetCourts.mockResolvedValue([{ ...MOCK_COURT, is_saved: true }]);
+    mockGetCourtById.mockResolvedValueOnce(MOCK_COURT).mockResolvedValue({ ...MOCK_COURT, is_saved: true });
+    mockSaveCourt.mockResolvedValue({ court_id: 1, saved: true });
+    const client = createClient();
+    const catalog = new QueryObserver(client, courtQueries.catalog(7, null));
+    const unsubscribe = catalog.subscribe(() => {});
+    try {
+      renderScreen(client);
+      fireEvent.press(await screen.findByRole('button', { name: 'Add to Home Courts' }));
+      await waitFor(() => expect(catalog.getCurrentResult().data?.[0].is_saved).toBe(true));
+      await act(async () => { resolveOldRead([MOCK_COURT]); });
+      expect(catalog.getCurrentResult().data?.[0].is_saved).toBe(true);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  it('does not expose personalized actions or fetch attendance before signed-out navigation', () => {
+    mockUserId = 0;
+    renderScreen();
+    expect(screen.queryByTestId('court-save-toggle')).toBeNull();
+    expect(screen.queryByTestId('court-check-in')).toBeNull();
+    expect(mockGetMyCourtCheckIn).not.toHaveBeenCalled();
+    expect(mockGetCourtCheckIns).not.toHaveBeenCalled();
   });
 });
 

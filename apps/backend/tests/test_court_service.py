@@ -1057,6 +1057,86 @@ class TestCheckIn:
         assert "expires_at" in result
 
     @pytest.mark.asyncio
+    async def test_current_check_in_belongs_to_the_player(
+        self, db_session, court, test_player, second_player
+    ):
+        check_in = await court_service.check_in(db_session, court["id"], test_player.id)
+
+        active = await court_service.get_player_active_check_in(db_session, test_player.id)
+        assert active["court_id"] == court["id"]
+        assert active["expires_at"].isoformat() == check_in["expires_at"]
+        assert await court_service.get_player_active_check_in(db_session, second_player.id) is None
+
+    @pytest.mark.asyncio
+    async def test_numeric_slug_cannot_shadow_an_explicit_court_id(
+        self, db_session, court, location
+    ):
+        numeric_slug = str(court["id"])
+        other = Court(
+            name="Numeric Slug Court",
+            slug=numeric_slug,
+            location_id=location.id,
+            status="approved",
+            is_active=True,
+        )
+        db_session.add(other)
+        await db_session.commit()
+        assert await court_service.get_check_in_court_id(db_session, numeric_slug) == other.id
+        assert (
+            await court_service.get_check_in_court_id(db_session, numeric_slug, by_id=True)
+            == court["id"]
+        )
+
+    @pytest.mark.asyncio
+    async def test_private_court_cannot_be_resolved_for_public_attendance(
+        self, db_session, location
+    ):
+        private = Court(
+            name="Private Court",
+            slug="private-check-in-court",
+            location_id=location.id,
+            status="approved",
+            is_active=True,
+            is_placeholder=True,
+        )
+        db_session.add(private)
+        await db_session.commit()
+        assert await court_service.get_check_in_court_id(db_session, private.slug) is None
+        assert (
+            await court_service.get_check_in_court_id(db_session, str(private.id), by_id=True)
+            is None
+        )
+
+    @pytest.mark.asyncio
+    async def test_concurrent_check_ins_leave_one_active_court(
+        self, db_session, court, test_player, location
+    ):
+        import asyncio
+        from backend.database import db
+
+        other_court = Court(
+            name="Second Check-In Court",
+            slug="second-check-in-court",
+            location_id=location.id,
+            status="approved",
+            is_active=True,
+        )
+        db_session.add(other_court)
+        await db_session.commit()
+
+        async def check_in_at(court_id):
+            async with db.AsyncSessionLocal() as session:
+                await court_service.check_in(session, court_id, test_player.id)
+
+        await asyncio.gather(check_in_at(court["id"]), check_in_at(other_court.id))
+        active = await court_service.get_player_active_check_in(db_session, test_player.id)
+        counts = [
+            (court_id, (await court_service.get_active_check_ins(db_session, court_id))["total"])
+            for court_id in (court["id"], other_court.id)
+        ]
+        assert [court_id for court_id, count in counts if count == 1] == [active["court_id"]]
+
+    @pytest.mark.asyncio
     async def test_check_in_replaces_previous(self, db_session, court, test_player, location):
         """Checking in to a new court removes old check-in."""
         # Create a second court
@@ -1084,6 +1164,8 @@ class TestCheckIn:
         # Second court should have 1
         result2 = await court_service.get_active_check_ins(db_session, court2.id)
         assert result2["total"] == 1
+        active = await court_service.get_player_active_check_in(db_session, test_player.id)
+        assert active["court_id"] == court2.id
 
     @pytest.mark.asyncio
     async def test_check_out(self, db_session, court, test_player):
@@ -1094,6 +1176,7 @@ class TestCheckIn:
 
         result = await court_service.get_active_check_ins(db_session, court["id"])
         assert result["total"] == 0
+        assert await court_service.get_player_active_check_in(db_session, test_player.id) is None
 
     @pytest.mark.asyncio
     async def test_check_out_nonexistent(self, db_session, court, test_player):
@@ -1133,6 +1216,7 @@ class TestCheckIn:
 
         result = await court_service.get_active_check_ins(db_session, court["id"])
         assert result["total"] == 0
+        assert await court_service.get_player_active_check_in(db_session, test_player.id) is None
 
 
 # ============================================================================
@@ -1204,6 +1288,27 @@ class TestLeaguesAtCourt:
 
 class TestSavedCourts:
     """Tests for saved courts ("My Courts"), backed by player_home_courts."""
+
+    @pytest.mark.asyncio
+    async def test_home_court_replacement_rejects_an_outdated_order(
+        self, db_session, court, test_player
+    ):
+        from backend.services.players import player_data
+
+        await court_service.save_court(db_session, test_player.id, court["id"])
+        with pytest.raises(player_data.HomeCourtsChangedError):
+            await player_data.set_player_home_courts(
+                db_session, test_player.id, [], expected_court_ids=[]
+            )
+
+        current = await player_data.get_player_home_courts(db_session, test_player.id)
+        assert [item["id"] for item in current] == [court["id"]]
+        assert (
+            await player_data.set_player_home_courts(
+                db_session, test_player.id, [], expected_court_ids=[court["id"]]
+            )
+            == []
+        )
 
     @pytest.mark.asyncio
     async def test_save_court_creates_record(self, db_session, court, test_player):

@@ -1128,6 +1128,15 @@ async def get_player_by_id(session: AsyncSession, player_id: int) -> Optional[Di
 # ---------------------------------------------------------------------------
 
 
+class HomeCourtsChangedError(Exception):
+    """The stored Home Courts order changed while the owner was editing."""
+
+
+async def lock_player_for_court_update(session: AsyncSession, player_id: int) -> None:
+    """Serialize the player's court writes for the active transaction."""
+    await session.execute(select(Player.id).where(Player.id == player_id).with_for_update())
+
+
 async def get_player_home_courts(session: AsyncSession, player_id: int) -> List[Dict]:
     """
     Get all home courts for a player, ordered by position.
@@ -1182,11 +1191,12 @@ async def add_player_home_court(session: AsyncSession, player_id: int, court_id:
     if not court:
         raise ValueError(f"Court {court_id} not found")
 
+    await lock_player_for_court_update(session, player_id)
     max_pos_result = await session.execute(
         select(func.max(PlayerHomeCourt.position)).where(PlayerHomeCourt.player_id == player_id)
     )
-    max_pos = max_pos_result.scalar() or -1
-    position = max_pos + 1
+    max_pos = max_pos_result.scalar()
+    position = (max_pos if max_pos is not None else -1) + 1
 
     home_court = PlayerHomeCourt(player_id=player_id, court_id=court_id, position=position)
     session.add(home_court)
@@ -1206,6 +1216,7 @@ async def remove_player_home_court(session: AsyncSession, player_id: int, court_
     Returns:
         True if a row was deleted, False if no row existed.
     """
+    await lock_player_for_court_update(session, player_id)
     result = await session.execute(
         delete(PlayerHomeCourt).where(
             and_(PlayerHomeCourt.player_id == player_id, PlayerHomeCourt.court_id == court_id)
@@ -1216,7 +1227,11 @@ async def remove_player_home_court(session: AsyncSession, player_id: int, court_
 
 
 async def set_player_home_courts(
-    session: AsyncSession, player_id: int, court_ids: List[int]
+    session: AsyncSession,
+    player_id: int,
+    court_ids: List[int],
+    *,
+    expected_court_ids: Optional[List[int]] = None,
 ) -> List[Dict]:
     """
     Replace all home courts for a player with an ordered list of court IDs.
@@ -1228,15 +1243,23 @@ async def set_player_home_courts(
         session: Async database session.
         player_id: Player ID.
         court_ids: Ordered list of court IDs.
+        expected_court_ids: Reject the replacement if this order no longer matches.
 
     Returns:
         New home-court list in the same shape as :func:`get_player_home_courts`.
     """
+    await lock_player_for_court_update(session, player_id)
+    if expected_court_ids is not None:
+        current = await get_player_home_courts(session, player_id)
+        if [court["id"] for court in current] != expected_court_ids:
+            raise HomeCourtsChangedError("Your Home Courts changed while you were editing.")
     await session.execute(delete(PlayerHomeCourt).where(PlayerHomeCourt.player_id == player_id))
     for position, court_id in enumerate(court_ids):
         session.add(PlayerHomeCourt(player_id=player_id, court_id=court_id, position=position))
+    await session.flush()
+    courts = await get_player_home_courts(session, player_id)
     await session.commit()
-    return await get_player_home_courts(session, player_id)
+    return courts
 
 
 async def reorder_player_home_courts(
@@ -1254,6 +1277,7 @@ async def reorder_player_home_courts(
         Updated home-court list in the same shape as
         :func:`get_player_home_courts`.
     """
+    await lock_player_for_court_update(session, player_id)
     for item in court_positions:
         await session.execute(
             update(PlayerHomeCourt)

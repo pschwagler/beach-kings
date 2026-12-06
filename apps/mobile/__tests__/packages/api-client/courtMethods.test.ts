@@ -116,6 +116,18 @@ describe('checkOutOfCourt', () => {
 // getCourtCheckIns
 // ---------------------------------------------------------------------------
 
+describe('getMyCourtCheckIn', () => {
+  it.each([null, { court_id: 5, expires_at: '2026-12-06T05:00:00Z' }])(
+    'returns the signed-in player’s check-in receipt or null', async (data) => {
+      const get = jest.fn().mockResolvedValue({ data });
+      const methods = createApiMethods(makeClient({ get }));
+
+      expect(await methods.getMyCourtCheckIn()).toEqual(data);
+      expect(get).toHaveBeenCalledWith('/api/users/me/court-check-in');
+    },
+  );
+});
+
 describe('getCourtCheckIns', () => {
   const mockResponse = {
     total: 2,
@@ -142,7 +154,7 @@ describe('getCourtCheckIns', () => {
 
     await methods.getCourtCheckIns(5);
 
-    expect(mockGet.mock.calls[0][0]).toBe('/api/public/courts/5/check-ins');
+    expect(mockGet).toHaveBeenCalledWith('/api/public/courts/5/check-ins', { params: { by_id: true } });
   });
 
   it('returns total and breakdown array', async () => {

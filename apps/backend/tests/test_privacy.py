@@ -524,7 +524,7 @@ def test_public_check_ins_endpoint_returns_aggregate(monkeypatch):
     Route-level test using monkeypatched service layer.
     """
 
-    async def fake_get_court_id(session, slug):
+    async def fake_get_court_id(session, slug, *, by_id):
         return 42
 
     async def fake_get_check_ins(session, court_id):
@@ -536,7 +536,7 @@ def test_public_check_ins_endpoint_returns_aggregate(monkeypatch):
             ],
         }
 
-    monkeypatch.setattr(court_service, "get_court_id_by_slug", fake_get_court_id, raising=True)
+    monkeypatch.setattr(court_service, "get_check_in_court_id", fake_get_court_id)
     monkeypatch.setattr(court_service, "get_active_check_ins", fake_get_check_ins, raising=True)
 
     client = TestClient(app)

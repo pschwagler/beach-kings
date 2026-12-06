@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models import Player
 from backend.services.social import youth_interaction_policy
+from backend.services.players.player_data import HomeCourtsChangedError
 from backend.api.routes import limiter
 from backend.database.db import get_db_session
 from backend.services import data_service, placeholder_service, league_data
@@ -719,8 +720,13 @@ async def set_player_home_courts(
         court_ids = body.court_ids
         if court_ids is None or not isinstance(court_ids, list):
             raise HTTPException(status_code=400, detail="court_ids array is required")
-        courts = await data_service.set_player_home_courts(session, player_id, court_ids)
-        return courts
+        if body.expected_court_ids is None:
+            return await data_service.set_player_home_courts(session, player_id, court_ids)
+        return await data_service.set_player_home_courts(
+            session, player_id, court_ids, expected_court_ids=body.expected_court_ids
+        )
+    except HomeCourtsChangedError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

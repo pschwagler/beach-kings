@@ -39,6 +39,7 @@ from backend.database.models import (
 )
 from backend.models.schemas import CourtEditSuggestionChanges
 from backend.services import interaction_policy
+from backend.services.players.player_data import lock_player_for_court_update
 from backend.utils.geo_utils import calculate_distance_miles
 
 logger = logging.getLogger(__name__)
@@ -435,6 +436,26 @@ async def get_court_id_by_slug(session: AsyncSession, slug: str) -> Optional[int
     result = await session.execute(select(Court.id).where(Court.slug == slug))
     row = result.first()
     return row[0] if row else None
+
+
+async def get_check_in_court_id(
+    session: AsyncSession, identifier: str, *, by_id: bool = False
+) -> Optional[int]:
+    """Resolve a publicly listed court by the requested identifier type."""
+    matches = Court.slug == identifier
+    if by_id:
+        digits = identifier.lstrip("0")
+        if not digits.isascii() or not digits.isdecimal() or len(digits) > 10:
+            return None
+        court_id = int(digits)
+        if court_id > 2147483647:
+            return None
+        matches = Court.id == court_id
+    return await session.scalar(
+        select(Court.id).where(
+            matches, Court.status == "approved", Court.is_active, ~Court.is_placeholder
+        )
+    )
 
 
 async def get_court_by_slug(session: AsyncSession, slug: str) -> Optional[Dict]:
@@ -1927,6 +1948,7 @@ async def check_in(
     """
     from datetime import datetime, timedelta, timezone
 
+    await lock_player_for_court_update(session, player_id)
     now = datetime.now(timezone.utc)
     expires = now + timedelta(hours=CHECK_IN_DURATION_HOURS)
 
@@ -1942,15 +1964,15 @@ async def check_in(
         expires_at=expires,
     )
     session.add(check_in_record)
-    await session.commit()
-    await session.refresh(check_in_record)
-
-    return {
+    await session.flush()
+    receipt = {
         "id": check_in_record.id,
         "court_id": court_id,
         "checked_in_at": check_in_record.checked_in_at.isoformat(),
         "expires_at": check_in_record.expires_at.isoformat(),
     }
+    await session.commit()
+    return receipt
 
 
 async def check_out(
@@ -1969,6 +1991,20 @@ async def check_out(
     )
     await session.commit()
     return result.rowcount > 0
+
+
+async def get_player_active_check_in(session: AsyncSession, player_id: int) -> Optional[Dict]:
+    """Return the player's latest unexpired check-in, if any."""
+    result = await session.execute(
+        select(CourtCheckIn.court_id, CourtCheckIn.expires_at)
+        .where(CourtCheckIn.player_id == player_id, CourtCheckIn.expires_at > func.now())
+        .order_by(CourtCheckIn.expires_at.desc(), CourtCheckIn.id.desc())
+        .limit(1)
+    )
+    row = result.first()
+    if row is None:
+        return None
+    return {"court_id": row.court_id, "expires_at": row.expires_at}
 
 
 async def get_active_check_ins(
@@ -2073,6 +2109,7 @@ async def save_court(session: AsyncSession, player_id: int, court_id: int) -> Di
     if not court or court.status != "approved" or not court.is_active:
         raise ValueError(f"Court {court_id} not found")
 
+    await lock_player_for_court_update(session, player_id)
     max_pos = (
         await session.execute(
             select(func.max(PlayerHomeCourt.position)).where(
@@ -2099,6 +2136,7 @@ async def unsave_court(session: AsyncSession, player_id: int, court_id: int) -> 
     Returns ``{"court_id": court_id, "saved": False}`` whether or not a row was
     actually deleted, so the toggle endpoint is safe to call repeatedly.
     """
+    await lock_player_for_court_update(session, player_id)
     await session.execute(
         delete(PlayerHomeCourt).where(
             and_(
