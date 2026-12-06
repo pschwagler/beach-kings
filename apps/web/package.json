@@ -28,6 +28,7 @@
     "test:e2e:grep": "npm run test:e2e:setup && playwright test --grep",
     "test:e2e:mobile": "npm run test:e2e:setup && MOBILE=1 playwright test --project=mobile-chrome",
     "test:e2e:all-viewports": "npm run test:e2e:setup && MOBILE=1 playwright test",
+    "test": "npm run test:unit --",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
     "test:unit:coverage": "vitest run --coverage"

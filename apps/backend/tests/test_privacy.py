@@ -20,7 +20,6 @@ The remaining display tests use the db_session fixture for full-service integrat
 
 import pytest
 import pytest_asyncio
-import bcrypt
 from fastapi.testclient import TestClient
 
 from backend.api.main import app
@@ -70,13 +69,12 @@ async def test_location(db_session, test_region):
 
 
 @pytest_asyncio.fixture
-async def owner_user(db_session):
+async def owner_user(db_session, fixture_password_hash):
     """User whose player profile will be tested for privacy."""
-    ph = bcrypt.hashpw("pw".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15551110001",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email="privacy_owner@example.com",
     )
     return {"id": user_id}
@@ -116,26 +114,24 @@ async def owner_stats(db_session, owner_player):
 
 
 @pytest_asyncio.fixture
-async def stranger_user(db_session):
+async def stranger_user(db_session, fixture_password_hash):
     """Unrelated user — viewer who shares no league with the owner."""
-    ph = bcrypt.hashpw("pw".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15551110002",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email="privacy_stranger@example.com",
     )
     return {"id": user_id}
 
 
 @pytest_asyncio.fixture
-async def league_mate_user(db_session):
+async def league_mate_user(db_session, fixture_password_hash):
     """User who shares a league with the owner player."""
-    ph = bcrypt.hashpw("pw".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15551110003",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email="privacy_leaguemate@example.com",
     )
     return {"id": user_id}
@@ -441,7 +437,9 @@ async def test_league_mate_sees_shared_league_in_memberships(
 
 
 @pytest.mark.asyncio
-async def test_get_active_check_ins_aggregate_shape(db_session, test_region, test_location):
+async def test_get_active_check_ins_aggregate_shape(
+    db_session, test_region, test_location, fixture_password_hash
+):
     """
     get_active_check_ins returns { total, breakdown: [{level, gender, count}] }.
     No player names or IDs are exposed.
@@ -457,17 +455,16 @@ async def test_get_active_check_ins_aggregate_shape(db_session, test_region, tes
     await db_session.commit()
     await db_session.refresh(court)
 
-    ph = bcrypt.hashpw("pw".encode(), bcrypt.gensalt()).decode()
     uid1 = await user_service.create_user(
         session=db_session,
         phone_number="+15559001001",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email="ci_player1@example.com",
     )
     uid2 = await user_service.create_user(
         session=db_session,
         phone_number="+15559001002",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email="ci_player2@example.com",
     )
 

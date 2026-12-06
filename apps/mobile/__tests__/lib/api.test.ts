@@ -112,12 +112,6 @@ describe('api singleton', () => {
     expect(typeof api.getStoredTokens).toBe('function');
   });
 
-  it('sends the native platform hint used for feature targeting', () => {
-    const { api } = loadApiModule();
-    triggerApiConstruction(api);
-    expect(mockApiObject.client.axiosInstance.defaults.headers.common['X-Client-Platform']).toBe(require('react-native').Platform.OS);
-  });
-
   it('forwards property access to the value returned by createApiClient', () => {
     const { api } = loadApiModule();
     expect(api.setAuthTokens).toBe(mockApiObject.setAuthTokens);

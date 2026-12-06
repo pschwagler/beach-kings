@@ -13,7 +13,6 @@ test.describe('Create League', () => {
 
     // Navigate to Leagues tab
     await page.click('[data-testid="leagues-tab"]');
-    await page.waitForTimeout(1000);
 
     // Click "Create League" button
     const createBtn = page.locator('.leagues-tab-create-btn');
@@ -50,7 +49,6 @@ test.describe('Create League', () => {
     const page = authedPage;
 
     await page.click('[data-testid="leagues-tab"]');
-    await page.waitForTimeout(1000);
 
     const createBtn = page.locator('.leagues-tab-create-btn');
     await expect(createBtn).toBeVisible({ timeout: 10000 });

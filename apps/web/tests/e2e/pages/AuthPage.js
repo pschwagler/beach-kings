@@ -1,3 +1,4 @@
+import { expect } from '@playwright/test';
 import { BasePage } from './BasePage.js';
 import { formatPhoneForInput } from '../utils/test-helpers.js';
 
@@ -35,9 +36,9 @@ export class AuthPage extends BasePage {
       sendCodeButton: 'button:has-text("Send Code")',
       
       // Footer links
-      signUpLink: 'button:has-text("Sign up")',
-      signInLink: 'button:has-text("Log in")',
-      forgotPasswordLink: 'button:has-text("Forgot password")',
+      signUpLink: '.auth-modal__footer-link:has-text("Sign up")',
+      signInLink: '.auth-modal__footer-link:has-text("Log in")',
+      forgotPasswordLink: '.auth-modal__footer-link:has-text("Forgot password")',
     };
   }
 
@@ -105,44 +106,15 @@ export class AuthPage extends BasePage {
     // the higher-level signup helper.
     await this.completeAdultEligibility();
 
-    const phoneOption = this.page.getByRole('radio', { name: 'Phone number' });
-    if (!(await this.page.locator('input.phone-input__input').first().isVisible())) await phoneOption.check();
-
-    // PhoneInput component uses class "phone-input__input" for the actual input
-    // The component expects formatted input like (555) 123-4567
     const phoneInput = this.page.locator('input.phone-input__input').first();
-    
-    // Wait for input to be visible and ready
-    await phoneInput.waitFor({ state: 'visible', timeout: 5000 });
-    
-    // Focus the input first
-    await phoneInput.focus();
-    
-    // Clear any existing value first (select all and delete)
-    await phoneInput.selectText();
-    await phoneInput.press('Backspace');
-    
-    // Fill with the formatted phone number (component expects formatted input)
-    // formatPhoneForInput converts E.164 to (555) 123-4567 format
-    const formattedPhone = phoneNumber.includes('(') ? phoneNumber : formatPhoneForInput(phoneNumber);
-    await phoneInput.fill(formattedPhone);
-    
-    // Trigger change event to ensure PhoneInput processes it
-    await phoneInput.dispatchEvent('input');
-    await phoneInput.dispatchEvent('change');
-    
-    // Blur to trigger validation
-    await phoneInput.blur();
-    
-    // PhoneInput validation happens synchronously in useEffect, but we need a small delay
-    // for React to process the state update (validation callback fires immediately)
-    await this.page.waitForTimeout(200);
-    
-    // Verify the input was filled (this also serves as a wait for formatting to complete)
-    const value = await phoneInput.inputValue();
-    if (!value || value.length < 10) {
-      throw new Error(`Failed to fill phone number. Input value after filling: "${value}" (expected formatted phone)`);
+    if (!(await phoneInput.isVisible())) {
+      await this.page.getByRole('radio', { name: 'Phone number' }).check();
     }
+
+    const formattedPhone = formatPhoneForInput(phoneNumber);
+    await phoneInput.fill(formattedPhone);
+    await phoneInput.blur();
+    await expect(phoneInput).toHaveValue(formattedPhone);
   }
 
   /**
@@ -181,26 +153,7 @@ export class AuthPage extends BasePage {
    * Click submit button
    */
   async submit() {
-    // Wait for submit button to be visible and enabled
-    const submitButton = this.page.locator(this.selectors.submitButton).first();
-    await submitButton.waitFor({ state: 'visible', timeout: 5000 });
-    
-    // Check if button is disabled (form validation might be blocking)
-    const isDisabled = await submitButton.isDisabled().catch(() => false);
-    if (isDisabled) {
-      // Validation happens quickly, so wait a short time for it to complete
-      // If button stays disabled, it's likely a validation error (which is expected in some tests)
-      await this.page.waitForTimeout(300);
-      const stillDisabled = await submitButton.isDisabled().catch(() => false);
-      if (stillDisabled) {
-        // If button is still disabled, try clicking anyway (might trigger validation error)
-        // This is useful for testing validation errors
-        await submitButton.click({ force: true });
-        return;
-      }
-    }
-    
-    await submitButton.click();
+    await this.page.locator(this.selectors.submitButton).first().click();
   }
 
   /**
@@ -215,17 +168,7 @@ export class AuthPage extends BasePage {
    */
   async switchToSignUp() {
     await this.click(this.selectors.signUpLink);
-    // Wait for modal title to change to signup mode
-    await this.page.waitForFunction(
-      () => {
-        const title = document.querySelector('.auth-modal__header h2');
-        return title && title.textContent.toLowerCase().includes('create account');
-      },
-      { timeout: 2000 }
-    ).catch(() => {
-      // Fallback: small timeout if waitForFunction fails
-      return this.page.waitForTimeout(100);
-    });
+    await expect(this.page.locator(this.selectors.title)).toHaveText('Create Account');
   }
 
   /**
@@ -233,17 +176,7 @@ export class AuthPage extends BasePage {
    */
   async switchToSignIn() {
     await this.click(this.selectors.signInLink);
-    // Wait for modal title to change to signin mode
-    await this.page.waitForFunction(
-      () => {
-        const title = document.querySelector('.auth-modal__header h2');
-        return title && (title.textContent.toLowerCase().includes('log in') || title.textContent.toLowerCase().includes('welcome back'));
-      },
-      { timeout: 2000 }
-    ).catch(() => {
-      // Fallback: small timeout if waitForFunction fails
-      return this.page.waitForTimeout(100);
-    });
+    await expect(this.page.locator(this.selectors.title)).toHaveText('Welcome back');
   }
 
   /**
@@ -251,18 +184,7 @@ export class AuthPage extends BasePage {
    */
   async clickForgotPassword() {
     await this.click(this.selectors.forgotPasswordLink);
-    // Wait for modal title to change (password reset mode)
-    await this.page.waitForFunction(
-      () => {
-        const title = document.querySelector('.auth-modal__header h2');
-        return title && (title.textContent.toLowerCase().includes('send code') || 
-                         title.textContent.toLowerCase().includes('reset'));
-      },
-      { timeout: 2000 }
-    ).catch(() => {
-      // Fallback: small timeout if waitForFunction fails
-      return this.page.waitForTimeout(100);
-    });
+    await expect(this.page.locator(this.selectors.title)).toHaveText('Send Code');
   }
 
 

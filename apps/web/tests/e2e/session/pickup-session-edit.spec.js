@@ -44,6 +44,13 @@ async function createSubmittedSession(token) {
   return { session, playerIds, playerNames, api };
 }
 
+async function saveSessionEdits(page) {
+  const saveButton = page.getByTestId('session-btn-save');
+  await saveButton.click();
+  // The page exits edit mode after the buffered changes are persisted.
+  await expect(saveButton).toBeHidden({ timeout: 10000 });
+}
+
 test.describe('Pickup Session Edit Mode (Buffered)', () => {
   test('edit mode → edit score → cancel (clean) → no confirmation, exits immediately', async ({ authedPage, testUser }) => {
     const page = authedPage;
@@ -103,10 +110,7 @@ test.describe('Pickup Session Edit Mode (Buffered)', () => {
     const bufferedCount = await sessionPage.getMatchesCount();
     expect(bufferedCount).toBe(initialCount + 1);
 
-    // Save — flushes buffer to API
-    const saveButton = page.locator('[data-testid="active-session-panel"] button:has-text("Save"), .session-actions button:has-text("Save")').first();
-    await saveButton.click();
-    await page.waitForTimeout(2000);
+    await saveSessionEdits(page);
 
     // Page should exit edit mode and show updated data
     await expect(page.locator('.session-ended-label')).toBeVisible({ timeout: 10000 });
@@ -144,10 +148,7 @@ test.describe('Pickup Session Edit Mode (Buffered)', () => {
     await page.locator('[data-testid="add-match-modal"] button:has-text("Update Game")').click();
     await page.waitForSelector('[data-testid="add-match-modal"]', { state: 'hidden', timeout: 5000 });
 
-    // Save
-    const saveButton = page.locator('[data-testid="active-session-panel"] button:has-text("Save"), .session-actions button:has-text("Save")').first();
-    await saveButton.click();
-    await page.waitForTimeout(2000);
+    await saveSessionEdits(page);
 
     // Reload and verify updated score
     await page.reload();
@@ -245,10 +246,7 @@ test.describe('Pickup Session Edit Mode (Buffered)', () => {
     const bufferedCount = await sessionPage.getMatchesCount();
     expect(bufferedCount).toBe(initialCount - 1);
 
-    // Save
-    const saveButton = page.locator('[data-testid="active-session-panel"] button:has-text("Save"), .session-actions button:has-text("Save")').first();
-    await saveButton.click();
-    await page.waitForTimeout(2000);
+    await saveSessionEdits(page);
 
     // Reload and verify
     await page.reload();

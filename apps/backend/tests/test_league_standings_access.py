@@ -5,7 +5,6 @@ This dependency backs the league standings endpoint. Standings are the public
 a PUBLIC league's standings while a private league stays members-only.
 """
 
-import bcrypt
 import pytest
 from fastapi import HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,9 +22,8 @@ async def _league(db_session: AsyncSession, *, is_public: bool) -> League:
     return league
 
 
-async def _user(db_session: AsyncSession, phone: str, email: str) -> dict:
+async def _user(db_session: AsyncSession, phone: str, email: str, *, password_hash: str) -> dict:
     """Create a real user row and return a minimal auth-user dict."""
-    password_hash = bcrypt.hashpw(b"test1234", bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number=phone,
@@ -73,10 +71,12 @@ async def test_non_member_rejected_for_private_league(db_session):
 
 
 @pytest.mark.asyncio
-async def test_member_allowed_for_private_league(db_session):
+async def test_member_allowed_for_private_league(db_session, fixture_password_hash):
     """A member may read a private league's standings."""
     league = await _league(db_session, is_public=False)
-    member_user = await _user(db_session, "+15550009002", "m@example.com")
+    member_user = await _user(
+        db_session, "+15550009002", "m@example.com", password_hash=fixture_password_hash
+    )
     await _member(db_session, league, member_user["id"])
     dep = make_require_league_member_or_public()
 
