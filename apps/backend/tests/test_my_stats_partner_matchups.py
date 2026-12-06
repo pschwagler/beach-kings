@@ -190,6 +190,60 @@ async def test_partner_matchups_include_both_sides_and_respect_stats_filters(
         assert response.status_code == 200
         assert response.json() is None
 
+        shared_base = "/api/users/me/stats/relationships"
+        partner_url = f"{shared_base}/partner/{partner.id}"
+        opponent_url = f"{shared_base}/opponent/{partner.id}"
+        filters = {"days": 30, "league_id": league.id, "limit": 2}
+        response = await client.get(partner_url, params=filters)
+        assert response.headers["Cache-Control"] == "private, no-store"
+        shared = response.json()
+        assert shared["record"]["games_played"] == 4
+        assert [(game["my_score"], game["opponent_score"]) for game in shared["games"]] == [
+            (21, 19),
+            (15, 15),
+        ]
+        assert {
+            (player["player_id"], player["name"]) for player in shared["games"][1]["opponents"]
+        } == {(first.id, "Taylor North"), (None, "Deleted Player")}
+        cursor = shared["next_cursor"]
+        response = await client.get(
+            partner_url,
+            params={
+                **filters,
+                "before_date": cursor["session_date"],
+                "before_id": cursor["id"],
+            },
+        )
+        assert [game["result"] for game in response.json()["games"]] == ["L", "W"]
+        assert response.json()["next_cursor"] is None
+
+        response = await client.get(opponent_url, params=filters)
+        opposing = response.json()
+        assert opposing["record"] == {
+            "games_played": 1,
+            "wins": 1,
+            "losses": 0,
+            "ties": 0,
+            "win_rate": 100.0,
+        }
+        assert len(opposing["games"]) == 1
+        game = opposing["games"][0]
+        assert (game["my_score"], game["opponent_score"], game["result"]) == (21, 18, "W")
+        assert game["teammate"] == {"player_id": first.id, "name": "Taylor North"}
+        assert (await client.get(f"{shared_base}/opponent/{deleted.id}")).json() is None
+        assert (await client.get(f"{shared_base}/opponent/{viewer_id}")).json() is None
+        assert (
+            await client.get(opponent_url, params={"before_date": today.isoformat()})
+        ).status_code == 422
+
+        viewer_id = partner.id
+        response = await client.get(f"{shared_base}/opponent/{viewer.id}", params=filters)
+        reverse = response.json()
+        assert (reverse["record"]["wins"], reverse["record"]["losses"]) == (0, 1)
+        assert [
+            (game["my_score"], game["opponent_score"], game["result"]) for game in reverse["games"]
+        ] == [(18, 21, "L")]
+
         viewer_id = second.id
         response = await client.get(f"/api/users/me/stats/partners/{partner.id}?days=30")
         # They played together once, so the other viewer must get their own result.

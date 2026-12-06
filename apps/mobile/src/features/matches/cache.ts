@@ -70,6 +70,7 @@ async function invalidateImmediateData(
     queryClient.invalidateQueries({ queryKey: sessionKeys.all(context.userId) }),
     queryClient.invalidateQueries({ queryKey: matchKeys.all(context.userId) }),
     queryClient.invalidateQueries({ queryKey: statsKeys.partnersRoot(context.userId) }),
+    queryClient.invalidateQueries({ queryKey: statsKeys.sharedHistoryRoot(context.userId) }),
     queryClient.invalidateQueries(myStatsPeriodFilter(context.userId, 'windowed')),
   ];
   if (context.leagueId != null) {

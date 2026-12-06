@@ -71,12 +71,15 @@ class MyStatsMatchupPlayer(BaseModel):
     name: str
 
 
-class MyStatsMatchupRecord(BaseModel):
+class MyStatsSharedRecord(BaseModel):
     games_played: int
     wins: int
     losses: int
     ties: int
     win_rate: float
+
+
+class MyStatsMatchupRecord(MyStatsSharedRecord):
     avg_point_diff: float
 
 
@@ -109,6 +112,18 @@ class MyStatsMatchupHistory(BaseModel):
     partner: MyStatsMatchupPlayer
     opponents: list[MyStatsMatchupPlayer]
     games: list[MyStatsMatchupGame]
+    next_cursor: MyStatsMatchupCursor | None
+
+
+class MyStatsSharedGame(MyStatsMatchupGame):
+    teammate: MyStatsMatchupPlayer
+
+
+class MyStatsSharedHistory(BaseModel):
+    player: MyStatsMatchupPlayer
+    record: MyStatsSharedRecord
+    has_hidden_games: bool
+    games: list[MyStatsSharedGame]
     next_cursor: MyStatsMatchupCursor | None
 
 

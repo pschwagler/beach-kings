@@ -1,4 +1,5 @@
 import type { QueryFilters } from '@tanstack/react-query';
+import type { MyStatsRelationship } from '@beach-kings/shared';
 import { privateKeys } from '@/infrastructure/query/keys';
 
 export interface MyStatsFilters {
@@ -22,6 +23,7 @@ export const statsKeys = {
   root: (userId: number) => [...privateKeys.user(userId), 'stats'] as const,
   myRoot: (userId: number) => [...statsKeys.root(userId), 'me'] as const,
   partnersRoot: (userId: number) => [...statsKeys.root(userId), 'partner'] as const,
+  sharedHistoryRoot: (userId: number) => [...statsKeys.root(userId), 'shared-history'] as const,
   my: (userId: number, filters: MyStatsFilters = {}) => [
     ...statsKeys.myRoot(userId),
     filterKey(filters),
@@ -37,6 +39,12 @@ export const statsKeys = {
     ...statsKeys.partner(userId, partnerId, filters),
     'games',
     opponent,
+  ] as const,
+  sharedHistory: (userId: number, relationship: MyStatsRelationship | null, playerId: number, filters: MyStatsFilters) => [
+    ...statsKeys.sharedHistoryRoot(userId),
+    relationship,
+    playerId,
+    filterKey(filters),
   ] as const,
 } as const;
 

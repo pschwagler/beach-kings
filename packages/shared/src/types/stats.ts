@@ -61,12 +61,15 @@ export interface MyStatsMatchupPlayer {
   readonly name: string;
 }
 
-export interface MyStatsMatchupRecord {
+export interface MyStatsSharedRecord {
   readonly games_played: number;
   readonly wins: number;
   readonly losses: number;
   readonly ties: number;
   readonly win_rate: number;
+}
+
+export interface MyStatsMatchupRecord extends MyStatsSharedRecord {
   readonly avg_point_diff: number;
 }
 
@@ -99,5 +102,19 @@ export interface MyStatsMatchupHistory {
   readonly partner: MyStatsMatchupPlayer;
   readonly opponents: readonly MyStatsMatchupPlayer[];
   readonly games: readonly MyStatsMatchupGame[];
+  readonly next_cursor: MyStatsMatchupCursor | null;
+}
+
+export type MyStatsRelationship = 'partner' | 'opponent';
+
+export interface MyStatsSharedGame extends MyStatsMatchupGame {
+  readonly teammate: MyStatsMatchupPlayer;
+}
+
+export interface MyStatsSharedHistory {
+  readonly player: MyStatsMatchupPlayer;
+  readonly record: MyStatsSharedRecord;
+  readonly has_hidden_games: boolean;
+  readonly games: readonly MyStatsSharedGame[];
   readonly next_cursor: MyStatsMatchupCursor | null;
 }

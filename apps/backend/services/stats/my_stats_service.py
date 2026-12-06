@@ -368,17 +368,25 @@ async def _lifetime_partners_without_tournaments(
 ) -> List[Dict] | None:
     """Use the aggregate fast path unless this player has pilot games in it."""
     tournament = tournament_for_session(Match.session_id).exists()
-    games = (
+    if not await has_ranked_tournament_games(session, player_id):
+        return None
+
+    return await _relations_from_matches(
+        session, player_id, _ranked_games(player_id).where(~tournament), "partner", lifetime=True
+    )
+
+
+def _ranked_games(player_id: int):
+    return (
         select(Match.id)
         .outerjoin(Session, Match.session_id == Session.id)
         .where(_player_team_clause(player_id), *stat_eligible_match_conditions())
     )
-    if await session.scalar(games.where(tournament).limit(1)) is None:
-        return None
 
-    return await _relations_from_matches(
-        session, player_id, games.where(~tournament), "partner", lifetime=True
-    )
+
+async def has_ranked_tournament_games(session: AsyncSession, player_id: int) -> bool:
+    tournament = tournament_for_session(Match.session_id).exists()
+    return await session.scalar(_ranked_games(player_id).where(tournament).limit(1)) is not None
 
 
 async def _opponents_from_aggregates(

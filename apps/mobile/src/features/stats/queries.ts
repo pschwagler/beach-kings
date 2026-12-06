@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
-import type { MyStatsMatchupCursor, MyStatsPayload } from '@beach-kings/shared';
+import type { MyStatsMatchupCursor, MyStatsPayload, MyStatsRelationship } from '@beach-kings/shared';
 import { api } from '@/lib/api';
 import { statsKeys, type MatchupOpponentFilter, type MyStatsFilters } from './keys';
 
@@ -40,6 +40,22 @@ export const statsQueries = {
       initialPageParam: null as MyStatsMatchupCursor | null,
       getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
       enabled: userId > 0 && partnerId > 0 && opponent != null,
+      staleTime: STATS_STALE_TIME_MS,
+    }),
+  sharedHistory: (userId: number, relationship: MyStatsRelationship | null, playerId: number, filters: MyStatsFilters) =>
+    infiniteQueryOptions({
+      queryKey: statsKeys.sharedHistory(userId, relationship, playerId, filters),
+      queryFn: ({ signal, pageParam }) => {
+        if (relationship == null) throw new Error('Missing stats relationship');
+        return api.getMyStatsSharedHistory(relationship, playerId, {
+          ...filters,
+          before_date: pageParam?.session_date,
+          before_id: pageParam?.id,
+        }, { signal });
+      },
+      initialPageParam: null as MyStatsMatchupCursor | null,
+      getNextPageParam: (lastPage) => lastPage?.next_cursor ?? undefined,
+      enabled: userId > 0 && relationship != null && Number.isSafeInteger(playerId) && playerId > 0,
       staleTime: STATS_STALE_TIME_MS,
     }),
 } as const;

@@ -119,6 +119,11 @@ export const routes = {
   // ---- Stack: personal ----
   myGames: () => '/(stack)/my-games' as const,
   myStats: () => '/(stack)/my-stats' as const,
+  myStatsShared: (relationship: 'partner' | 'opponent', playerId: number, filters: StatsScope) => {
+    const params = statsScopeParams(filters);
+    params.set('relationship', relationship);
+    return `/(stack)/my-stats/shared/${playerId}?${params}` as const;
+  },
   myStatsPartner: (partnerId: number, filters: StatsScope) => {
     const query = statsScopeParams(filters).toString();
     return query
@@ -297,6 +302,7 @@ export const routeUp: Record<string, UpTarget> = {
   // Games (personal)
   '(stack)/my-games': routes.profile(),
   '(stack)/my-stats': routes.profile(),
+  '(stack)/my-stats/shared/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]/games': (p) => routes.myStatsPartner(Number(firstParam(p.id)), {
     days: Number(firstParam(p.days)) || null,
