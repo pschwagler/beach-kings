@@ -8,7 +8,7 @@ All routes are prefixed with /api/public.
 import logging
 from typing import List, Literal, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.api.routes import limiter
@@ -324,7 +324,11 @@ async def get_court_leaderboard(
 @public_router.get("/courts/{slug}/check-ins", response_model=dict)
 @limiter.limit("60/minute")
 async def get_court_check_ins(
-    request: Request, slug: str, session: AsyncSession = Depends(get_db_session)
+    request: Request,
+    response: Response,
+    slug: str,
+    by_id: bool = Query(False),
+    session: AsyncSession = Depends(get_db_session),
 ):
     """
     Get aggregated active check-ins at a court.
@@ -339,9 +343,10 @@ async def get_court_check_ins(
             "breakdown": [{"level": str|null, "gender": str|null, "count": int}, ...]
         }
     """
-    court_id = await court_service.get_court_id_by_slug(session, slug)
+    court_id = await court_service.get_check_in_court_id(session, slug, by_id=by_id)
     if not court_id:
         raise HTTPException(status_code=404, detail="Court not found")
+    response.headers["Cache-Control"] = "no-store"
     return await court_service.get_active_check_ins(session, court_id)
 
 

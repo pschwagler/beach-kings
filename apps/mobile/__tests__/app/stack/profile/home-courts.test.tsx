@@ -1,5 +1,5 @@
 import React from 'react';
-import { fireEvent, render as testingRender, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render as testingRender, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 const mockBack = jest.fn();
@@ -104,10 +104,26 @@ describe('HomeCourtsScreen', () => {
     fireEvent.press(view.getByLabelText('Save home courts'));
 
     await waitFor(() => {
-      expect(mockSetPlayerHomeCourts).toHaveBeenCalledWith(99, [20, 30]);
+      expect(mockSetPlayerHomeCourts).toHaveBeenCalledWith(99, [20, 30], [10, 20]);
     });
     expect(mockShowToast).toHaveBeenCalledWith('Home courts updated.', 'success');
     expect(mockBack).toHaveBeenCalled();
+  });
+
+  it('follows refreshed Home Courts until the user starts editing', async () => {
+    const queryKey = playerKeys.homeCourts(7, 99);
+    queryClient.setQueryData(queryKey, []);
+    const view = renderScreen();
+    expect(await view.findByText('No home courts saved yet.')).toBeTruthy();
+
+    act(() => { queryClient.setQueryData(queryKey, HOME_COURTS); });
+    expect(await view.findByText('First Beach')).toBeTruthy();
+    fireEvent.press(view.getByLabelText('Remove First Beach'));
+
+    act(() => { queryClient.setQueryData(queryKey, [...HOME_COURTS, { id: 30, position: 2 }]); });
+    expect(view.queryByText('First Beach')).toBeNull();
+    expect(view.queryByText('Third Beach')).toBeNull();
+    expect(view.getByText('Second Beach')).toBeTruthy();
   });
 
   it('shows a section-local catalog error while keeping saved courts editable', async () => {
@@ -124,11 +140,36 @@ describe('HomeCourtsScreen', () => {
     const view = renderScreen();
     await view.findByText('First Beach');
 
+    fireEvent.press(view.getByLabelText('Remove First Beach'));
     fireEvent.press(view.getByLabelText('Save home courts'));
 
     await waitFor(() => {
       expect(mockShowToast).toHaveBeenCalledWith(expect.any(String), 'error');
     });
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('disables Save until the ordered list is loaded or retried', async () => {
+    mockGetPlayerHomeCourts.mockRejectedValueOnce(new Error('Read failed'));
+    const view = renderScreen();
+    expect(view.getByLabelText('Save home courts')).toBeDisabled();
+    await view.findByText('Home courts could not be loaded.');
+    expect(view.getByLabelText('Save home courts')).toBeDisabled();
+    expect(mockSetPlayerHomeCourts).not.toHaveBeenCalled();
+  });
+
+  it('protects a newer Home Courts change from being overwritten by an older draft', async () => {
+    const view = renderScreen();
+    await view.findByText('First Beach');
+    fireEvent.press(view.getByLabelText('Remove First Beach'));
+    mockGetPlayerHomeCourts.mockResolvedValue([...HOME_COURTS, { id: 30, position: 2 }]);
+    mockSetPlayerHomeCourts.mockRejectedValueOnce({ isAxiosError: true, response: { status: 409 } });
+    fireEvent.press(view.getByLabelText('Save home courts'));
+
+    fireEvent.press(await view.findByRole('button', { name: 'Reload Home Courts' }));
+    expect(await view.findByText('Third Beach')).toBeTruthy();
+    expect(view.getByText('First Beach')).toBeTruthy();
+    expect(mockSetPlayerHomeCourts).toHaveBeenCalledWith(99, [20], [10, 20]);
     expect(mockBack).not.toHaveBeenCalled();
   });
 });

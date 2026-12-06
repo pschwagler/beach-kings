@@ -36,6 +36,7 @@ from backend.models.schemas.stats import (
     MyStatsPartnerMatchups,
     MyStatsSharedHistory,
 )
+from backend.models.schemas.courts import ActiveCourtCheckInResponse
 from backend.models.schemas import (
     UserResponse,
     UserUpdate,
@@ -817,6 +818,19 @@ async def update_push_prefs(
 # table). These "me" endpoints give the mobile app a clean, self-scoped surface
 # that resolves the player from the auth context.
 # ---------------------------------------------------------------------------
+
+
+@router.get("/api/users/me/court-check-in", response_model=Optional[ActiveCourtCheckInResponse])
+@limiter.limit("60/minute")
+async def get_my_court_check_in(
+    request: Request,
+    response: Response,
+    user: dict = Depends(require_verified_player),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Read the signed-in player's active court check-in."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return await court_service.get_player_active_check_in(session, user["player_id"])
 
 
 @router.get("/api/users/me/courts", response_model=List[CourtListItem])

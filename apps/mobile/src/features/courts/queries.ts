@@ -11,6 +11,7 @@ export interface CourtQueryCoords {
 }
 
 const COURT_CATALOG_STALE_TIME_MS = 5 * 60_000;
+const ATTENDANCE_REFRESH_MS = 30_000;
 
 export interface CourtPhotosQueryData {
   readonly court: Court | null;
@@ -28,6 +29,26 @@ export interface CourtReviewTag {
 
 /** Shared, complete court catalog for distance-aware selection workflows. */
 export const courtQueries = {
+  checkIns: (courtId: number, idOrSlug: string | number, enabled: boolean) => queryOptions({
+    queryKey: courtKeys.checkIns(courtId),
+    queryFn: ({ signal }) => api.getCourtCheckIns(idOrSlug, { signal }),
+    enabled: enabled && courtId > 0,
+    staleTime: ATTENDANCE_REFRESH_MS,
+    refetchInterval: ATTENDANCE_REFRESH_MS,
+    refetchOnWindowFocus: 'always',
+  }),
+  myCheckIn: (userId: number, enabled: boolean) => queryOptions({
+    queryKey: courtKeys.myCheckIn(userId),
+    queryFn: ({ signal }) => api.getMyCourtCheckIn({ signal }),
+    enabled: enabled && userId > 0,
+    staleTime: 0,
+    refetchInterval: ({ state }) => {
+      const expiresAt = state.data?.expires_at;
+      const untilExpiry = expiresAt == null ? 0 : Date.parse(expiresAt) - Date.now();
+      return untilExpiry > 0 ? Math.min(untilExpiry, ATTENDANCE_REFRESH_MS) : ATTENDANCE_REFRESH_MS;
+    },
+    refetchOnWindowFocus: 'always',
+  }),
   places: (text: string, coords: CourtQueryCoords | null, enabled = true) => queryOptions({
     queryKey: courtKeys.places(text.trim(), coords?.latitude ?? null, coords?.longitude ?? null),
     queryFn: ({ signal }) => api.searchPlaces(text, coords ?? undefined, signal),

@@ -42,6 +42,9 @@ export interface CourtCheckIn {
   expires_at: string;
 }
 
+/** The authenticated player's current check-in. */
+export type ActiveCourtCheckIn = Pick<CourtCheckIn, 'court_id' | 'expires_at'>;
+
 /**
  * A single row in the check-in breakdown returned by
  * GET /api/public/courts/{slug}/check-ins.

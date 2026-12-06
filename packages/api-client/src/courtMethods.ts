@@ -6,6 +6,7 @@ import type {
   Court,
   CourtPhoto,
   CourtCheckIn,
+  ActiveCourtCheckIn,
   CourtCheckInsResponse,
   ReviewActionResponse,
   CreateCourtReviewInput,
@@ -184,10 +185,11 @@ export function createCourtMethods(api: AxiosInstance) {
     async setPlayerHomeCourts(
       playerId: number,
       courtIds: readonly number[],
+      expectedCourtIds?: readonly number[],
     ): Promise<PlayerHomeCourt[]> {
       const response = await api.put<PlayerHomeCourt[]>(
         `/api/players/${playerId}/home-courts`,
-        { court_ids: courtIds },
+        { court_ids: courtIds, ...(expectedCourtIds == null ? {} : { expected_court_ids: expectedCourtIds }) },
       );
       return response.data;
     },
@@ -290,17 +292,22 @@ export function createCourtMethods(api: AxiosInstance) {
       return response.data;
     },
 
-    /**
-     * Fetch the current active check-ins at a court (public — no auth required).
-     *
-     * Accepts a numeric id or url slug. Returns the count and the list of
-     * players currently checked in.
-     */
+    /** Read the signed-in player's active check-in, if any. */
+    async getMyCourtCheckIn(options?: ReadRequestOptions): Promise<ActiveCourtCheckIn | null> {
+      const response = await getRead<ActiveCourtCheckIn | null>(
+        api, '/api/users/me/court-check-in', undefined, options,
+      );
+      return response.data;
+    },
+
+    /** Fetch public aggregate attendance by numeric court ID or slug. */
     async getCourtCheckIns(
       idOrSlug: string | number,
+      options?: ReadRequestOptions,
     ): Promise<CourtCheckInsResponse> {
-      const response = await api.get<CourtCheckInsResponse>(
-        `/api/public/courts/${idOrSlug}/check-ins`,
+      const selector = typeof idOrSlug === 'number' ? { params: { by_id: true } } : undefined;
+      const response = await getRead<CourtCheckInsResponse>(
+        api, `/api/public/courts/${idOrSlug}/check-ins`, selector, options,
       );
       return response.data;
     },

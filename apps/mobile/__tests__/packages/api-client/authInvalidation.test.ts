@@ -47,6 +47,7 @@ class MemoryStorage implements StorageAdapter {
 interface FakeAxiosInstance extends jest.Mock {
   post: jest.Mock;
   interceptors: {
+    request: { use: jest.Mock };
     response: { use: jest.Mock };
   };
 }
@@ -253,6 +254,20 @@ describe("ApiClient auth invalidation", () => {
       { headers: { Authorization: 'Bearer old-access' } });
     expect(api).not.toHaveBeenCalled();
     expect(api.post).not.toHaveBeenCalled();
+  });
+
+  it('rejects an old court write response after the account switches', async () => {
+    const { client, api, refresh, rejectResponse } = await makeClient();
+    await client.setAuthTokens('old-access', 'old-refresh');
+    const request = api.interceptors.request.use.mock.calls[0][0];
+    const oldResponse = unauthorized('/api/users/me/courts');
+    await request(oldResponse.config);
+
+    await client.setAuthTokens('new-access', 'new-refresh');
+    await expect(rejectResponse(oldResponse)).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    await expect(request(oldResponse.config)).rejects.toMatchObject({ code: 'ERR_CANCELED' });
+    expect(refresh.post).not.toHaveBeenCalled();
+    expect(api).not.toHaveBeenCalled();
   });
 
   it('propagates native credential write failures to lifecycle coordination', async () => {

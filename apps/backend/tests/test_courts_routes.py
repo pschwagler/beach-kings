@@ -1438,7 +1438,7 @@ class TestListAllCourtsAdmin:
 def _mock_db_session_with_court():
     """Override get_db_session to return a mock session with a Court object."""
     mock_session = AsyncMock()
-    mock_court = MagicMock(id=1)
+    mock_court = MagicMock(id=1, status="approved", is_active=True, is_placeholder=False)
     mock_session.get = AsyncMock(return_value=mock_court)
 
     async def _fake_session():
@@ -1482,6 +1482,30 @@ class TestCheckInRoute:
         """Unauthenticated user gets 401/403."""
         client = TestClient(app)
         response = client.post("/api/courts/1/check-in")
+        assert response.status_code in (401, 403)
+
+    def test_read_my_check_in_is_player_scoped_and_private(self, monkeypatch):
+        lookup = AsyncMock(return_value={"court_id": 1, "expires_at": "2026-12-05T16:00:00Z"})
+        monkeypatch.setattr(court_service, "get_player_active_check_in", lookup)
+        _mock_db_session_with_court()
+        client, headers = _make_verified_player_client(monkeypatch)
+        try:
+            response = client.get("/api/users/me/court-check-in", headers=headers)
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "private, no-store"
+            assert response.json() == {"court_id": 1, "expires_at": "2026-12-05T16:00:00Z"}
+            assert lookup.await_args.args[1] == _USER_PLAYER_ID
+
+            lookup.return_value = None
+            response = client.get("/api/users/me/court-check-in", headers=headers)
+            assert response.status_code == 200
+            assert response.json() is None
+        finally:
+            _restore_verified_player()
+            _restore_db_session()
+
+    def test_read_my_check_in_requires_authentication(self):
+        response = TestClient(app).get("/api/users/me/court-check-in")
         assert response.status_code in (401, 403)
 
 
@@ -1535,7 +1559,7 @@ class TestPublicCheckIns:
     def test_get_check_ins(self, monkeypatch):
         """Returns aggregate check-in total and breakdown (no player identities)."""
 
-        async def fake_get_court_id(session, slug):
+        async def fake_get_court_id(session, slug, *, by_id):
             return 1
 
         async def fake_get_check_ins(session, court_id):
@@ -1547,7 +1571,7 @@ class TestPublicCheckIns:
                 ],
             }
 
-        monkeypatch.setattr(court_service, "get_court_id_by_slug", fake_get_court_id, raising=True)
+        monkeypatch.setattr(court_service, "get_check_in_court_id", fake_get_court_id)
         monkeypatch.setattr(
             court_service, "get_active_check_ins", fake_get_check_ins, raising=True
         )
@@ -1555,6 +1579,7 @@ class TestPublicCheckIns:
         client = TestClient(app)
         response = client.get("/api/public/courts/test-court/check-ins")
         assert response.status_code == 200
+        assert response.headers["Cache-Control"] == "private, no-store"
         data = response.json()
         assert data["total"] == 2
         assert len(data["breakdown"]) == 2
@@ -1564,14 +1589,29 @@ class TestPublicCheckIns:
     def test_get_check_ins_court_not_found(self, monkeypatch):
         """Returns 404 for unknown court."""
 
-        async def fake_get_court_id(session, slug):
+        async def fake_get_court_id(session, slug, *, by_id):
             return None
 
-        monkeypatch.setattr(court_service, "get_court_id_by_slug", fake_get_court_id, raising=True)
+        monkeypatch.setattr(court_service, "get_check_in_court_id", fake_get_court_id)
 
         client = TestClient(app)
         response = client.get("/api/public/courts/nonexistent/check-ins")
         assert response.status_code == 404
+
+    def test_get_check_ins_can_explicitly_select_by_id(self, monkeypatch):
+        lookup = AsyncMock(return_value=123)
+        monkeypatch.setattr(court_service, "get_check_in_court_id", lookup)
+        monkeypatch.setattr(
+            court_service,
+            "get_active_check_ins",
+            AsyncMock(return_value={"total": 0, "breakdown": []}),
+        )
+
+        response = TestClient(app).get("/api/public/courts/123/check-ins?by_id=true")
+
+        assert response.status_code == 200
+        assert lookup.await_args.args[1] == "123"
+        assert lookup.await_args.kwargs == {"by_id": True}
 
 
 # ============================================================================

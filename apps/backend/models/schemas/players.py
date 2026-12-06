@@ -239,6 +239,7 @@ class SetPlayerHomeCourts(BaseModel):
     """Request to replace all home courts for a player."""
 
     court_ids: List[int]
+    expected_court_ids: Optional[List[int]] = None
 
 
 class CourtPosition(BaseModel):

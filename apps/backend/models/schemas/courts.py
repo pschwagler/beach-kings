@@ -1,5 +1,6 @@
 """Courts models."""
 
+from datetime import datetime
 from typing import Annotated, Optional, List, Literal
 from urllib.parse import urlsplit
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
@@ -205,6 +206,13 @@ class CourtNearbyItem(BaseModel):
     distance_miles: float
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+
+
+class ActiveCourtCheckInResponse(BaseModel):
+    """The signed-in player's active court and its expiry."""
+
+    court_id: int
+    expires_at: datetime
 
 
 class CourtCheckInResponse(BaseModel):

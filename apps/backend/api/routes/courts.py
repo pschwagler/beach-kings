@@ -539,7 +539,12 @@ async def check_in_to_court(
     """Check in to a court (verified player). Auto-expires after 4 hours."""
     try:
         court = await session.get(Court, court_id)
-        if not court:
+        if (
+            court is None
+            or court.status != "approved"
+            or not court.is_active
+            or court.is_placeholder
+        ):
             raise HTTPException(status_code=404, detail="Court not found")
         return await court_service.check_in(session, court_id, user["player_id"])
     except HTTPException:

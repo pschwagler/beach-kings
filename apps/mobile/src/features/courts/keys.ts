@@ -3,9 +3,12 @@ import { privateKeys, publicKeys } from '@/infrastructure/query/keys';
 export const courtKeys = {
   public: () => [...publicKeys.root, 'courts'] as const,
   reviewTags: () => [...courtKeys.public(), 'review-tags'] as const,
+  attendance: () => [...courtKeys.public(), 'attendance'] as const,
+  checkIns: (courtId: number) => [...courtKeys.attendance(), courtId] as const,
   places: (text: string, latitude: number | null, longitude: number | null) =>
     [...courtKeys.public(), 'places', text, latitude, longitude] as const,
   all: (userId: number) => [...privateKeys.user(userId), 'courts'] as const,
+  myCheckIn: (userId: number) => [...privateKeys.user(userId), 'court-check-in'] as const,
   nearby: (
     userId: number,
     latitude: number | null,

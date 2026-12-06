@@ -507,6 +507,22 @@ class TestSetPlayerHomeCourts:
         )
         assert response.status_code == 403
 
+    def test_set_home_courts_with_a_stale_expected_order_returns_conflict(self, monkeypatch):
+        from backend.services.players.player_data import HomeCourtsChangedError
+
+        async def fake_set(session, pid, court_ids, *, expected_court_ids):
+            assert pid == PLAYER_ID
+            assert court_ids == [2]
+            assert expected_court_ids == [1, 2]
+            raise HomeCourtsChangedError("Your Home Courts changed while you were editing.")
+
+        monkeypatch.setattr(data_service, "set_player_home_courts", fake_set)
+        response = TestClient(app).put(
+            f"/api/players/{PLAYER_ID}/home-courts",
+            json={"court_ids": [2], "expected_court_ids": [1, 2]},
+        )
+        assert response.status_code == 409
+
 
 # ---------------------------------------------------------------------------
 # PUT /api/players/{player_id}/home-courts/reorder  (self-only)

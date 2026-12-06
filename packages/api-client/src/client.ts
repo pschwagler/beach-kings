@@ -3,7 +3,7 @@
  * Platform-agnostic with storage adapter support
  */
 
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig } from 'axios';
 import type { StorageAdapter } from './storage';
 import { WebStorageAdapter } from './storage';
 import { readAbortError, withRequestDeadline } from './readRequest';
@@ -41,6 +41,8 @@ interface QueuedRequest {
   reject: (error: any) => void;
   cleanup: () => void;
 }
+
+type AuthRequestConfig = InternalAxiosRequestConfig & { authGeneration?: number };
 
 export type AuthInvalidationListener = () => void;
 
@@ -104,7 +106,11 @@ export class ApiClient {
   private setupInterceptors(): void {
     // Request interceptor - add auth token
     this.api.interceptors.request.use(
-      async (config) => {
+      async (config: AuthRequestConfig) => {
+        if (config.authGeneration != null && config.authGeneration !== this.authGeneration) {
+          throw readAbortError();
+        }
+        config.authGeneration = this.authGeneration;
         const token = this.authTokens.accessToken;
         if (token) {
           config.headers = config.headers || {};
@@ -125,7 +131,10 @@ export class ApiClient {
         const url = originalRequest.url || '';
 
         // Cancelling a screen read must not initiate a refresh or invalidate auth.
-        if (originalRequest.signal?.aborted) return Promise.reject(readAbortError());
+        if (
+          originalRequest.signal?.aborted ||
+          (originalRequest.authGeneration != null && originalRequest.authGeneration !== this.authGeneration)
+        ) return Promise.reject(readAbortError());
 
         // React Native exposes a `window`-like global but does not provide the
         // browser CustomEvent constructor. Keep this legacy web notification

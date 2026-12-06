@@ -7,7 +7,7 @@ import RefreshScrollView from '@/components/refresh/RefreshScrollView';
  *   - Hero image carousel stub with dot indicators and photo count badge
  *   - Court name, city, feature badges (Outdoor/Lighted/Free Play)
  *   - Star rating bar with score + review count
- *   - Action row: Check In (primary) + Add to My Courts (outline)
+ *   - Home Courts toggle in the title and a full-width check-in section
  *   - Court Info section: count/surface/hours + map preview with address
  *   - Photos section: 3-col grid + "+more" tile linking to gallery
  *   - Reviews section
@@ -33,7 +33,7 @@ import TopNav from '@/components/ui/TopNav';
 import { useCourtDetailScreen } from './useCourtDetailScreen';
 import CourtDetailSkeleton from './CourtDetailSkeleton';
 import CourtDetailErrorState from './CourtDetailErrorState';
-import CourtActionRow from './CourtActionRow';
+import CourtAttendanceSection from './CourtAttendanceSection';
 import CourtHeroCarousel from './CourtHeroCarousel';
 import CourtMapPreview from './CourtMapPreview';
 import CourtReviewsSection from './CourtReviewsSection';
@@ -43,7 +43,8 @@ import { routes } from '@/lib/navigation';
 import { openHttpUrl } from '@/lib/externalUrls';
 import { type Court, formatLocation } from '@beach-kings/shared';
 import { courtSurfaceLabel, isIndoorCourt } from '@/features/courts';
-import { useCurrentPlayer } from '@/hooks/useCurrentPlayer';
+import { HeartIcon } from '@/components/ui/icons';
+import { usePaletteColors } from '@/theme/usePaletteColors';
 
 // ---------------------------------------------------------------------------
 // Sub-components
@@ -271,9 +272,10 @@ export default function CourtDetailScreen({
   idOrSlug,
 }: CourtDetailScreenProps): React.ReactNode {
   const router = useRouter();
-  const { court, isLoading, error, isRefreshing, onRefresh, onRetry } =
-    useCourtDetailScreen(idOrSlug);
-  const currentPlayerId = useCurrentPlayer().data?.id ?? null;
+  const {
+    hasViewer, court, isLoading, error, currentPlayerId, savedControl, attendanceSection, onRefresh, onRetry,
+  } = useCourtDetailScreen(idOrSlug);
+  const palette = usePaletteColors();
 
   const handleViewPhotos = useCallback(() => {
     void hapticMedium();
@@ -285,8 +287,11 @@ export default function CourtDetailScreen({
     router.push(routes.courtSuggestEdit(idOrSlug));
   }, [router, idOrSlug]);
 
+  // The root auth guard handles navigation while the signed-out viewer has no court data.
+  if (!hasViewer) return null;
+
   // --- Loading skeleton ---
-  if (isLoading && !isRefreshing) {
+  if (isLoading) {
     return (
       <SafeAreaView
         className="flex-1 bg-page"
@@ -308,7 +313,7 @@ export default function CourtDetailScreen({
         testID="court-detail-screen"
       >
         <TopNav title="Court" showBack />
-        <CourtDetailErrorState onRetry={onRetry} />
+        <CourtDetailErrorState onRetry={() => { void onRetry(); }} />
       </SafeAreaView>
     );
   }
@@ -328,7 +333,7 @@ export default function CourtDetailScreen({
       <RefreshScrollView
         contentContainerStyle={{ paddingBottom: 100 }}
         onRefresh={onRefresh}
-          refreshScope={String(idOrSlug)}
+        refreshScope={String(idOrSlug)}
       >
         {/* Hero carousel */}
         <CourtHeroCarousel court={court} />
@@ -338,9 +343,24 @@ export default function CourtDetailScreen({
           testID="court-header"
           className="px-4 pt-4 pb-3 border-b border-strong"
         >
-          <AppText family="display" weight="bold" className="text-[20px] text-default mb-0.5" numberOfLines={2}>
-            {court.name}
-          </AppText>
+          <View className="flex-row items-start gap-2">
+            <AppText accessibilityRole="header" family="display" weight="bold" className="min-w-0 flex-1 self-center text-[20px] text-default">
+              {court.name}
+            </AppText>
+            {savedControl.available && (
+              <Pressable
+                testID="court-save-toggle"
+                accessibilityRole="button"
+                accessibilityLabel={savedControl.saved ? 'Remove from Home Courts' : 'Add to Home Courts'}
+                accessibilityState={{ selected: savedControl.saved, busy: savedControl.busy, disabled: savedControl.busy }}
+                disabled={savedControl.busy}
+                onPress={savedControl.onToggle}
+                className="min-h-touch min-w-touch shrink-0 items-center justify-center rounded-full active:bg-info-tint disabled:opacity-60"
+              >
+                <HeartIcon size={22} color={palette.brandTeal} filled={savedControl.saved} />
+              </Pressable>
+            )}
+          </View>
           {locationLabel != null && (
             <AppText className="text-[14px] text-muted mb-3">
               {locationLabel}
@@ -373,12 +393,7 @@ export default function CourtDetailScreen({
           />
         </View>
 
-        {/* Action row — check in + my courts */}
-        <CourtActionRow
-          court={court}
-          currentPlayerId={currentPlayerId}
-          onChanged={onRefresh}
-        />
+        <CourtAttendanceSection {...attendanceSection} />
 
         {/* Court info */}
         <CourtInfoSection court={court} />
@@ -408,7 +423,7 @@ export default function CourtDetailScreen({
         <CourtReviewsSection
           court={court}
           currentPlayerId={currentPlayerId}
-          onReviewChanged={onRefresh}
+          onReviewChanged={() => { void onRetry(); }}
         />
       </RefreshScrollView>
     </SafeAreaView>
