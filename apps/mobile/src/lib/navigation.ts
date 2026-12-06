@@ -105,7 +105,6 @@ export const routes = {
     return `/(stack)/scan-scoresheet${params.length ? `?${params.join('&')}` : ''}` as const;
   },
   createLeague: () => '/(stack)/create-league' as const,
-  chooseTournamentFormat: () => '/(stack)/tournaments/new' as const,
   createTournament: () => '/(stack)/tournament/create' as const,
   editTournament: (id: number) => `/(stack)/tournament/create?edit=${id}` as const,
   seedTournament: (id: number) => `/(stack)/tournament/${id}/seeding` as const,

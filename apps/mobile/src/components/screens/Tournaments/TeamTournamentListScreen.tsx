@@ -53,7 +53,7 @@ export default function TeamTournamentListScreen(): React.ReactNode {
   const router = useRouter();
   const { user } = useAuth();
   const query = useQuery(tournamentQueries.mine(user?.id ?? 0));
-  const create = () => router.push(routes.chooseTournamentFormat());
+  const create = () => router.push(routes.createTournament());
   const events = query.data ?? [];
   const active = events.filter((event) => event.state !== 'COMPLETE' && event.state !== 'CANCELLED');
   const finished = events.filter((event) => event.state === 'COMPLETE' || event.state === 'CANCELLED');

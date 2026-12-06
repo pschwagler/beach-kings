@@ -33,10 +33,17 @@ test.describe('Route and Navbar contract @smoke @p0', () => {
     await expect(page).toHaveURL(/\/$/);
   });
 
+  test('legacy KOB creation link returns visitors to the public homepage', async ({ page }) => {
+    await page.goto('/kob/create');
+    await expect(page).toHaveURL(/\/$/);
+    await expect(navbar(page)).toBeVisible();
+    await expect(page.getByRole('heading', { name: /Your game.*Your people.*Your beach/i })).toBeVisible();
+    await expect(page.locator('a[href^="/kob"]')).toHaveCount(0);
+  });
+
   const guarded = [
     ['/home', /Log In|Sign Up/i],
     ['/admin-view', /Sign in to continue/i],
-    ['/kob/create', /Sign in to create a tournament/i],
     ['/kob/manage/999999999', /Sign in to manage tournaments/i],
   ];
   for (const [route, state] of guarded) {

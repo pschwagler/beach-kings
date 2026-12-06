@@ -28,6 +28,13 @@ it('opens the actual event from the loaded list', async () => {
   expect(mockPush).toHaveBeenCalledWith('/(stack)/tournament/1');
 });
 
+it('opens fixed-partner creation directly from the tournament list', async () => {
+  jest.mocked(api.getMyTeamTournaments).mockResolvedValue([]);
+  mount();
+  fireEvent.press(await screen.findByTestId('tournaments-create-btn'));
+  expect(mockPush).toHaveBeenCalledWith('/(stack)/tournament/create');
+});
+
 it('reports a fetch failure instead of suggesting the field is empty', async () => {
   jest.mocked(api.getMyTeamTournaments).mockRejectedValue(new Error('offline'));
   mount();

@@ -280,7 +280,7 @@ export default function HomeScreen(): React.ReactNode {
               isError={tournaments.isError}
               onRetry={() => { void tournaments.refetch(); }}
               onViewAll={() => router.push(routes.tournaments())}
-              onCreate={() => router.push(routes.chooseTournamentFormat())}
+              onCreate={() => router.push(routes.createTournament())}
               onOpen={(id) => router.push(routes.tournament(id))}
             />}
 
