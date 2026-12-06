@@ -75,10 +75,10 @@ const TAG_TONE: Record<PlayerSearchTag, 'teal' | 'gold'> = {
   recent_opp: 'gold',
 };
 
-function orderedTags(
+function topTag(
   tags: readonly PlayerSearchTag[],
-): readonly PlayerSearchTag[] {
-  return PILL_ORDER.filter((t) => tags.includes(t)).slice(0, 1);
+): PlayerSearchTag | undefined {
+  return PILL_ORDER.find((tag) => tags.includes(tag));
 }
 
 // ---------------------------------------------------------------------------
@@ -123,11 +123,12 @@ const SessionChip = React.memo(function SessionChip({
       onPress={handlePress}
       disabled={isSeated}
       accessibilityRole="button"
-      accessibilityLabel={
-        isCurrentUser ? `${player.display_name} (you)` : player.display_name
-      }
-      className={`flex-row items-center gap-2 px-3 py-2 rounded-[24px] min-h-[44px] border ${chipBg} ${
-        isSeated ? 'opacity-50' : ''
+      accessibilityLabel={`${player.display_name}${isCurrentUser ? ' (you)' : ''}${
+        badge == null ? '' : badge === 'T1' ? ', on Team 1' : ', on Team 2'
+      }`}
+      accessibilityState={{ disabled: isSeated }}
+      className={`max-w-full flex-row items-center gap-2 px-3 py-2 rounded-[24px] min-h-[44px] border ${chipBg} ${
+        isSeated ? '' : 'active:opacity-70'
       }`}
     >
       <Avatar
@@ -135,22 +136,19 @@ const SessionChip = React.memo(function SessionChip({
         imageUrl={player.avatar_url}
         size="sm"
         variant={avatarVariant}
+        accessible={false}
       />
-      <AppText
-        className={`text-[13px] font-semibold ${
-          badge === 'T1' ? 'text-brand-teal' : badge === 'T2' ? 'text-warning' : 'text-default'
-        }`}
-      >
+      <AppText className="min-w-0 shrink text-subhead font-semibold text-default">
         {player.display_name}
       </AppText>
       {badge != null && (
         <View
-          className={`px-[5px] py-[1px] rounded-[4px] ${
+          className={`shrink-0 px-[5px] py-[1px] rounded-[4px] ${
             badge === 'T1' ? 'bg-info-tint' : 'bg-warning-tint'
           }`}
         >
           <AppText
-            className={`text-[9px] font-bold ${
+            className={`text-caption font-bold ${
               badge === 'T1' ? 'text-brand-teal' : 'text-warning'
             }`}
           >
@@ -161,9 +159,9 @@ const SessionChip = React.memo(function SessionChip({
       {showYouPill && (
         <View
           testID={`roster-chip-${player.player_id}-you-badge`}
-          className="px-[5px] py-[1px] rounded-[4px] bg-brand-gold"
+          className="shrink-0 px-[5px] py-[1px] rounded-[4px] bg-brand-gold"
         >
-          <AppText className="text-[9px] font-bold text-on-brand-gold">YOU</AppText>
+          <AppText className="text-caption font-bold text-on-brand-gold">YOU</AppText>
         </View>
       )}
     </Pressable>
@@ -187,9 +185,9 @@ function PillBadge({ tag }: { readonly tag: PlayerSearchTag }): React.ReactNode 
   return (
     <View
       testID={`roster-pill-${tag}`}
-      className={`px-[6px] py-[1px] rounded-[4px] ${box}`}
+      className={`max-w-full px-[6px] py-[1px] rounded-[4px] ${box}`}
     >
-      <AppText className={`text-[10px] font-bold ${text}`}>{TAG_LABEL[tag]}</AppText>
+      <AppText className={`text-caption font-bold ${text}`}>{TAG_LABEL[tag]}</AppText>
     </View>
   );
 }
@@ -201,7 +199,7 @@ const PlayerRow = React.memo(function PlayerRow({
 }: PlayerRowProps): React.ReactNode {
   const handlePress = useCallback(() => onPress(player), [onPress, player]);
   const isSeated = badge != null;
-  const pills = orderedTags(player.tags);
+  const tag = topTag(player.tags);
 
   return (
     <Pressable
@@ -209,10 +207,12 @@ const PlayerRow = React.memo(function PlayerRow({
       onPress={handlePress}
       disabled={isSeated}
       accessibilityRole="button"
-      accessibilityLabel={`Add ${player.display_name}`}
+      accessibilityLabel={badge == null
+        ? `Add ${player.display_name}${tag == null ? '' : `, ${TAG_LABEL[tag]}`}`
+        : `${player.display_name}, on Team ${badge === 'T1' ? 1 : 2}`}
       accessibilityState={{ disabled: isSeated }}
-      className={`flex-row items-center gap-3 py-[10px] border-b border-divider min-h-touch min-h-[58px] active:opacity-70 ${
-        isSeated ? 'opacity-50' : ''
+      className={`flex-row items-center gap-3 py-[10px] border-b border-divider min-h-[58px] ${
+        isSeated ? '' : 'active:opacity-70'
       }`}
     >
       <Avatar
@@ -220,24 +220,28 @@ const PlayerRow = React.memo(function PlayerRow({
         imageUrl={player.avatar_url}
         size="sm"
         colorSeed={player.player_id}
+        accessible={false}
+        testID={`roster-avatar-${player.player_id}`}
       />
       <View className="flex-1 min-w-0">
-        <AppText className="text-[14px] font-semibold text-default">
+        <AppText className="text-subhead font-semibold text-default">
           {player.display_name}
         </AppText>
-        {pills.length > 0 && (
-          <View className="flex-row items-center flex-wrap gap-[5px] mt-[3px]">
-            {pills.map((tag) => (
-              <PillBadge key={tag} tag={tag} />
-            ))}
+        {tag != null && (
+          <View className="items-start mt-[3px]">
+            <PillBadge tag={tag} />
           </View>
         )}
       </View>
       <View
         testID={`roster-chip-${player.player_id}`}
-        className="px-4 py-2 rounded-[20px] border border-brand-teal min-h-touch items-center justify-center"
+        className={`shrink-0 px-4 py-2 rounded-[20px] min-h-touch items-center justify-center ${
+          badge === 'T1' ? 'bg-info-tint' : badge === 'T2' ? 'bg-warning-tint' : 'border border-brand-teal'
+        }`}
       >
-        <AppText className="text-[13px] font-bold text-brand-teal">
+        <AppText className={`font-bold ${badge == null ? 'text-subhead' : 'text-caption'} ${
+          badge === 'T2' ? 'text-warning' : 'text-brand-teal'
+        }`}>
           {badge != null ? badge : 'Add'}
         </AppText>
       </View>
@@ -261,13 +265,13 @@ function SectionLabel({
   return (
     <View
       testID={testID}
-      className="flex-row items-center gap-2 pt-3 pb-2"
+      className="flex-row flex-wrap items-center gap-x-2 gap-y-1 pt-3 pb-2"
     >
-      <AppText className="text-[11px] font-bold text-muted uppercase tracking-wider">
+      <AppText className="max-w-full text-caption font-bold text-muted uppercase tracking-wide">
         {label}
       </AppText>
       {count != null && (
-        <AppText className="text-[11px] text-muted">{count}</AppText>
+        <AppText className="max-w-full text-caption text-muted">{count}</AppText>
       )}
       <View className="flex-1 h-[1px] bg-divider" />
     </View>
@@ -300,10 +304,10 @@ function AddNewCta({ searchQuery, onPress }: AddNewCtaProps): React.ReactNode {
         <PlusIcon size={16} color={palette.onBrandGold} />
       </View>
       <View className="flex-1 min-w-0">
-        <AppText className="text-[13px] font-bold text-warning">
+        <AppText className="text-subhead font-bold text-warning">
           {title}
         </AppText>
-        <AppText className="text-[11px] text-warning">
+        <AppText className="text-caption text-warning">
           Invite them to the app later to claim their games
         </AppText>
       </View>
@@ -316,6 +320,7 @@ function AddNewCta({ searchQuery, onPress }: AddNewCtaProps): React.ReactNode {
 // ---------------------------------------------------------------------------
 
 interface RosterPickerProps {
+  readonly scoreboard?: React.ReactNode;
   readonly roster: readonly RosterPlayer[];
   readonly team1: readonly [PlayerSlot, PlayerSlot];
   readonly team2: readonly [PlayerSlot, PlayerSlot];
@@ -337,6 +342,7 @@ interface RosterPickerProps {
 }
 
 export default function RosterPicker({
+  scoreboard,
   roster,
   team1,
   team2,
@@ -436,11 +442,12 @@ export default function RosterPicker({
           compact chips; the Add-New CTA is a pinned footer so it's reachable
           regardless of list length. */}
       <FlatList
+        testID="roster-results"
         className="flex-1"
         data={rowPlayers}
         keyExtractor={(item) => String(item.player_id)}
         keyboardShouldPersistTaps="always"
-        keyboardDismissMode="on-drag"
+        keyboardDismissMode={scoreboard == null ? 'on-drag' : 'none'}
         // iOS floats the keyboard over content without resizing the window, so
         // the bottom rows + the Add-New-Player CTA would otherwise be trapped
         // behind it. This adds a matching bottom inset so they scroll into
@@ -449,42 +456,45 @@ export default function RosterPicker({
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 16 }}
         renderItem={renderPlayer}
         ListHeaderComponent={
-          hasSessionSection ? (
-            <>
-              {/* In this session — compact chip layout. */}
-              <SectionLabel
-                testID="roster-section-session"
-                label="In this session"
-                count={
-                  seatedCount > 0
-                    ? `${seatedCount} of ${sessionPlayers.length} already on a team`
-                    : undefined
-                }
-              />
-              <View className="flex-row flex-wrap gap-2 pb-1">
-                {sessionPlayers.map((player) => (
-                  <SessionChip
-                    key={player.player_id}
-                    player={player}
-                    badge={teamBadge(player, team1, team2)}
-                    isCurrentUser={
-                      currentPlayerId != null &&
-                      player.player_id === currentPlayerId
-                    }
-                    onPress={onSelectPlayer}
-                  />
-                ))}
-              </View>
-              {/* Divider before the ranked rows. No bucket headers — order is
-                  the backend's additive score; pills convey the relationship. */}
-              {rowPlayers.length > 0 && (
+          <>
+            {scoreboard != null && <View className="-mx-4 mb-2">{scoreboard}</View>}
+            {hasSessionSection && (
+              <>
+                {/* In this session — compact chip layout. */}
                 <SectionLabel
-                  testID="roster-section-ranked"
-                  label="More players"
+                  testID="roster-section-session"
+                  label="In this session"
+                  count={
+                    seatedCount > 0
+                      ? `${seatedCount} of ${sessionPlayers.length} already on a team`
+                      : undefined
+                  }
                 />
-              )}
-            </>
-          ) : null
+                <View className="flex-row flex-wrap gap-2 pb-1">
+                  {sessionPlayers.map((player) => (
+                    <SessionChip
+                      key={player.player_id}
+                      player={player}
+                      badge={teamBadge(player, team1, team2)}
+                      isCurrentUser={
+                        currentPlayerId != null &&
+                        player.player_id === currentPlayerId
+                      }
+                      onPress={onSelectPlayer}
+                    />
+                  ))}
+                </View>
+                {/* Divider before the ranked rows. No bucket headers — order is
+                    the backend's additive score; pills convey the relationship. */}
+                {rowPlayers.length > 0 && (
+                  <SectionLabel
+                    testID="roster-section-ranked"
+                    label="More players"
+                  />
+                )}
+              </>
+            )}
+          </>
         }
         ListEmptyComponent={
           showEmpty ? (

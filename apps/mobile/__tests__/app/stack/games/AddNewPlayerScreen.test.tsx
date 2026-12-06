@@ -141,6 +141,15 @@ beforeEach(() => {
 // ---------------------------------------------------------------------------
 
 describe('AddNewPlayerScreen — prefill from name', () => {
+  it('announces field requirements and choice groups', () => {
+    render(<AddNewPlayerScreen />);
+
+    expect(screen.getByLabelText('First name, required')).toBe(screen.getByTestId('add-new-player-first'));
+    expect(screen.getByLabelText('Last name, optional')).toBe(screen.getByTestId('add-new-player-last'));
+    expect(screen.getAllByRole('button', { name: /^Level, .+, optional$/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /^Gender, .+, optional$/ }).length).toBeGreaterThan(0);
+  });
+
   it('splits "Brad K" into first="Brad" and last="K"', () => {
     mockRequest = makeRequest({ prefillName: 'Brad K' });
     render(<AddNewPlayerScreen />);
