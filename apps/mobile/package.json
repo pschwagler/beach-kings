@@ -28,7 +28,7 @@
     "@hookform/resolvers": "^5.2.2",
     "@react-native-community/datetimepicker": "9.2.1",
     "@react-native-community/netinfo": "12.0.1",
-    "@sentry/react-native": "~8.28.1",
+    "@sentry/react-native": "~8.37.0",
     "@shopify/flash-list": "~2.3.2",
     "@tanstack/react-query": "^5.99.0",
     "expo": "~58.1.1",
