@@ -243,3 +243,33 @@
     animation: none !important;
   }
 }
+
+dialog.auth-modal-overlay.signin-email-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  max-width: calc(100% - 24px);
+  max-height: calc(100dvh - 24px);
+  width: min(440px, calc(100vw - 24px));
+  height: fit-content;
+  padding: 0;
+  margin: auto;
+  border: 0;
+  border-radius: 20px;
+  background: var(--auth-bg-surface);
+  overflow: auto;
+  box-shadow: var(--shadow-xl);
+}
+
+dialog.signin-email-dialog:not([open]) { display: none; }
+dialog.signin-email-dialog[open] { display: block; }
+dialog.signin-email-dialog::backdrop { background: color-mix(in srgb, var(--auth-text-default) 36%, transparent); }
+dialog.signin-email-dialog .auth-modal { width: 100%; max-height: none; box-sizing: border-box; }
+dialog.signin-email-dialog .auth-modal__description { overflow-wrap: anywhere; }
+dialog.signin-email-dialog .auth-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  column-gap: 16px;
+}
+dialog.signin-email-dialog button:disabled { opacity: 0.65; }

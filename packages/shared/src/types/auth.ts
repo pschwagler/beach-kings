@@ -29,6 +29,7 @@ export interface UserMeResponse {
   is_verified: boolean;
   auth_provider: string;
   has_password: boolean;
+  needs_signin_email?: boolean;
   deletion_scheduled_at: string | null;
   created_at: string;
   /** Whether the user has a Google account linked. */

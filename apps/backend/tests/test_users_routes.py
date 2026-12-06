@@ -102,27 +102,16 @@ def _make_authed_client(monkeypatch, phone: str = PHONE, user_id: int = USER_ID)
 class TestUpdateCurrentUser:
     """Tests for PUT /api/users/me."""
 
-    def test_update_email_success(self, monkeypatch):
-        """Returns updated user when email update succeeds."""
+    def test_update_email_requires_verification(self, monkeypatch):
         client, headers = _make_authed_client(monkeypatch)
-
-        async def fake_update_user(
-            session, user_id, email=None, profile_is_private=None, show_game_history=None
-        ):
-            return True
-
-        monkeypatch.setattr(user_service, "update_user", fake_update_user, raising=True)
-
         response = client.put(
             "/api/users/me",
             json={"email": "newemail@example.com"},
             headers=headers,
         )
 
-        assert response.status_code == 200
-        data = response.json()
-        assert data["id"] == USER_ID
-        assert data["phone_number"] == PHONE
+        assert response.status_code == 422
+        assert "Verify" in response.json()["detail"]
 
     def test_put_me_returns_auth_fields_for_google_user(self, monkeypatch):
         """
@@ -226,7 +215,7 @@ class TestUpdateCurrentUser:
         client = TestClient(app)
         response = client.put(
             "/api/users/me",
-            json={"email": "phone_user@example.com"},
+            json={"show_game_history": True},
             headers={"Authorization": "Bearer dummy"},
         )
 

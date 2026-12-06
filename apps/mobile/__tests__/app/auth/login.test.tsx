@@ -195,26 +195,25 @@ describe('LoginScreen', () => {
     fireEvent.press(getLogInButton(result));
 
     await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalled();
+      expect(result.getByRole('alert')).toBeTruthy();
     });
     expect(consoleSpy).not.toHaveBeenCalled();
     consoleSpy.mockRestore();
   });
 
-  it('shows alert on login failure', async () => {
-    mockLogin.mockRejectedValueOnce(new Error('fail'));
+  it('shows an inline credential error and clears it when the player edits', async () => {
+    mockLogin.mockRejectedValueOnce({
+      response: { data: { detail: 'That email or password doesn’t match.' } },
+    });
     const result = render(<LoginScreen />);
 
     fireEvent.changeText(result.getByPlaceholderText('Email'), 'test@example.com');
     fireEvent.changeText(result.getByPlaceholderText('Password'), 'wrongpass');
     fireEvent.press(getLogInButton(result));
 
-    await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalledWith(
-        'Login Failed',
-        expect.stringContaining('Invalid'),
-      );
-    });
+    expect(await result.findByText('That email or password doesn’t match.')).toBeTruthy();
+    fireEvent.changeText(result.getByPlaceholderText('Password'), 'corrected-password');
+    expect(result.queryByRole('alert')).toBeNull();
   });
 
   it('shows readable server cooldown guidance', async () => {
@@ -231,12 +230,7 @@ describe('LoginScreen', () => {
     fireEvent.changeText(result.getByPlaceholderText('Password'), 'wrongpass');
     fireEvent.press(getLogInButton(result));
 
-    await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalledWith(
-        'Login Failed',
-        'Too many sign-in attempts. Try again in 15 minutes.',
-      );
-    });
+    expect(await result.findByText('Too many sign-in attempts. Try again in 15 minutes.')).toBeTruthy();
   });
 
   it('does not submit when fields are empty', async () => {
@@ -284,7 +278,7 @@ describe('LoginScreen', () => {
     fireEvent.press(getLogInButton(result));
 
     await waitFor(() => {
-      expect(Alert.alert).toHaveBeenCalledWith('Login Failed', expect.any(String));
+      expect(result.getByRole('alert')).toBeTruthy();
     });
     expect(hapticError).toHaveBeenCalledTimes(1);
   });

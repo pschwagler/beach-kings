@@ -253,8 +253,17 @@ export function createAuthMethods(api: AxiosInstance) {
     },
 
     /**
-     * Get the authenticated user's info.
+     * Send a verification code to a legacy account's new sign-in email.
      */
+    async requestSigninEmail(email: string, currentPassword: string) {
+      await api.post('/api/auth/email/add/request', { email, current_password: currentPassword });
+    },
+
+    async verifySigninEmail(email: string, code: string) {
+      await api.post('/api/auth/email/add/verify', { email, code });
+    },
+
+    /** Get the authenticated user's info. */
     async getMe(): Promise<UserMeResponse> {
       const response = await api.get<UserMeResponse>('/api/auth/me');
       return response.data;

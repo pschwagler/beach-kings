@@ -12,6 +12,7 @@ export interface User {
   is_verified?: boolean;
   auth_provider?: string;
   has_password?: boolean;
+  needs_signin_email?: boolean;
   google_connected?: boolean;
   apple_connected?: boolean;
   created_at?: string;

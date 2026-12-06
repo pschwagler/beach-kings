@@ -37,10 +37,15 @@ class VerifyPhoneRequest(BaseModel):
 
 
 class EmailVerifyRequest(BaseModel):
-    """Request to verify email address with code (signup flow)."""
+    """Request to verify an email address with a code."""
 
     email: str
     code: str
+
+
+class AddSigninEmailRequest(BaseModel):
+    email: str
+    current_password: str
 
 
 class CheckPhoneRequest(BaseModel):
@@ -206,6 +211,7 @@ class UserResponse(BaseModel):
     is_verified: bool
     auth_provider: str = "phone"
     has_password: bool = True
+    needs_signin_email: bool = False
     deletion_scheduled_at: Optional[str] = None
     created_at: str
     profile_is_private: bool = False
