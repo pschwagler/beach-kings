@@ -567,6 +567,7 @@ async def create_verification_code(
     youth_facts: Optional[Dict] = None,
     delivery_channel: Optional[str] = None,
     delivery_purpose: Optional[str] = None,
+    email_link_user_id: int | None = None,
 ) -> bool:
     """
     Create a verification code record with optional signup data.
@@ -587,6 +588,8 @@ async def create_verification_code(
     Returns:
         True if successful, False otherwise
     """
+    if email_link_user_id is not None and (phone_number or not email):
+        raise ValueError("An email-link code requires an email address")
     if not phone_number and not email:
         logger.error("create_verification_code requires phone_number or email")
         return False
@@ -596,22 +599,19 @@ async def create_verification_code(
         expires_at = utcnow() + timedelta(minutes=expires_in_minutes)
         expires_at_str = expires_at.isoformat()
 
-        # Delete old unused codes keyed on the same identifier
-        if phone_number:
-            await session.execute(
-                delete(VerificationCode).where(
-                    VerificationCode.phone_number == phone_number,
-                    VerificationCode.used.is_(False),
-                )
-            )
+        if email_link_user_id is not None:
+            # Changing the address invalidates the previous code for this account.
+            condition = VerificationCode.email_link_user_id == email_link_user_id
+        elif phone_number:
+            condition = VerificationCode.phone_number == phone_number
         else:
-            await session.execute(
-                delete(VerificationCode).where(
-                    VerificationCode.email == normalized_email,
-                    VerificationCode.phone_number.is_(None),
-                    VerificationCode.used.is_(False),
-                )
+            condition = and_(
+                VerificationCode.email == normalized_email,
+                VerificationCode.phone_number.is_(None),
             )
+        await session.execute(
+            delete(VerificationCode).where(condition, VerificationCode.used.is_(False))
+        )
 
         # youth_facts comes from youth_safety_service.account_values(), which
         # also includes User-only privacy defaults (profile_is_private,
@@ -632,7 +632,9 @@ async def create_verification_code(
             used=False,
             password_hash=password_hash,
             name=name,
-            email=normalized_email,
+            email=normalized_email if email_link_user_id is None else None,
+            email_link_user_id=email_link_user_id,
+            email_link_address=normalized_email if email_link_user_id is not None else None,
             **filtered_youth_facts,
         )
         session.add(new_code)

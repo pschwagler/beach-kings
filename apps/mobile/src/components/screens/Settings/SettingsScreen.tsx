@@ -39,6 +39,7 @@ import { PUBLIC_URLS } from '@/lib/publicUrls';
 import { openPublicWebUrl } from '@/lib/externalUrls';
 import { requestAppRating } from './rateApp';
 import { useAuth } from '@/contexts/AuthContext';
+import SigninEmailPrompt from '@/features/auth/SigninEmailPrompt';
 import { useTheme } from '@/contexts/ThemeContext';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import useApi from '@/hooks/useApi';
@@ -186,6 +187,7 @@ export default function SettingsScreen(): React.ReactNode {
   const { isDark, themeMode } = useTheme();
   const hasPassword = user?.has_password !== false;
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+  const [showSigninEmailPrompt, setShowSigninEmailPrompt] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -348,7 +350,9 @@ export default function SettingsScreen(): React.ReactNode {
           <SettingsRow
             testID="settings-row-email"
             label="Email"
-            value={ownerEmail}
+            value={user?.needs_signin_email ? 'Add sign-in email' : ownerEmail}
+            valueColor={user?.needs_signin_email ? 'text-brand-teal' : undefined}
+            onPress={user?.needs_signin_email ? () => setShowSigninEmailPrompt(true) : undefined}
           />
           {hasPassword && (
             <SettingsRow
@@ -538,6 +542,7 @@ export default function SettingsScreen(): React.ReactNode {
         onCancel={() => setShowLogoutConfirm(false)}
         testID="logout-dialog"
       />
+      {showSigninEmailPrompt && <SigninEmailPrompt onDismiss={() => setShowSigninEmailPrompt(false)} />}
       <DeleteAccountDialog
         visible={showDeleteConfirm}
         isPending={isDeletingAccount}

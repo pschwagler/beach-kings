@@ -1,8 +1,10 @@
 'use client';
+import Link from 'next/link';
 import ConnectedAccounts from '../auth/ConnectedAccounts';
+import SigninEmailPrompt from '../auth/SigninEmailPrompt';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { updateUserProfile, updatePlayerProfile, getLocations, scheduleAccountDeletion, getPlayerHomeCourts, setPlayerHomeCourts } from '../../services/api';
+import { updatePlayerProfile, getLocations, scheduleAccountDeletion, getPlayerHomeCourts, setPlayerHomeCourts } from '../../services/api';
 import { AlertCircle, Save, MapPin } from 'lucide-react';
 import { useLocationAutoSelect } from '../../hooks/useLocationAutoSelect';
 import { useAuth } from '../../contexts/AuthContext';
@@ -47,7 +49,6 @@ interface ProfileTabProps {
 }
 
 interface ProfileFormData {
-  email: string;
   first_name: string;
   last_name: string;
   nickname: string;
@@ -64,7 +65,6 @@ interface ProfileFormData {
 }
 
 const DEFAULT_FORM_DATA: ProfileFormData = {
-  email: '',
   first_name: '',
   last_name: '',
   nickname: '',
@@ -89,6 +89,7 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
   const { deletionScheduledAt, cancelAccountDeletion, logout } = useAuth();
   const [allLocations, setAllLocations] = useState<import('../../types').Location[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [showSigninEmailPrompt, setShowSigninEmailPrompt] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isLoadingLocations, setIsLoadingLocations] = useState(false);
   const [showConfirmLeaveModal, setShowConfirmLeaveModal] = useState(false);
@@ -116,21 +117,6 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
     handleLocationChange,
     updateLocationsWithDistances,
   } = useLocationAutoSelect(setFormData, setErrorMessage);
-
-  // Load initial data
-  useEffect(() => {
-    if (user) {
-      const email = user.email || '';
-      setFormData(prev => ({
-        ...prev,
-        email,
-      }));
-      setInitialFormData(prev => ({
-        ...prev,
-        email,
-      }));
-    }
-  }, [user]);
 
   useEffect(() => {
     if (currentUserPlayer) {
@@ -200,7 +186,6 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
   // Takes formData and initialFormData as parameters so it can work with refs or state
   const checkHasChanges = (formDataToCheck: typeof formData, initialFormDataToCheck: typeof formData) => {
     return (
-      formDataToCheck.email !== initialFormDataToCheck.email ||
       formDataToCheck.first_name !== initialFormDataToCheck.first_name ||
       formDataToCheck.last_name !== initialFormDataToCheck.last_name ||
       formDataToCheck.nickname !== initialFormDataToCheck.nickname ||
@@ -262,12 +247,6 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
     setIsSubmitting(true);
 
     try {
-      // 1. Update User Profile (Email)
-      if (formData.email !== (user?.email || '')) {
-        await updateUserProfile({ email: formData.email.trim() || null });
-      }
-
-      // 2. Update Player Profile
       const playerPayload: Record<string, unknown> = {
         first_name: formData.first_name.trim(),
         last_name: formData.last_name.trim(),
@@ -382,6 +361,7 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
 
   return (
     <div className="profile-page__section league-section">
+      {showSigninEmailPrompt && <SigninEmailPrompt onDismiss={() => setShowSigninEmailPrompt(false)} />}
       <ConfirmLeaveModal
         isOpen={showConfirmLeaveModal}
         onClose={handleCancelLeave}
@@ -427,17 +407,18 @@ export default function ProfileTab({ user, currentUserPlayer, fetchCurrentUser }
             </label>
           )}
 
-          <label className="auth-modal__label">
-            <span>Email</span>
-            <input
-              type="email"
-              name="email"
-              className="auth-modal__input"
-              placeholder="Enter your email"
-              value={formData.email}
-              onChange={handleInputChange}
-            />
-          </label>
+          <div className="auth-modal__label">
+            <label htmlFor="profile-signin-email">Email</label>
+            <input id="profile-signin-email" className="auth-modal__input disabled-input"
+              value={user?.email || 'Not set'} readOnly />
+            {user?.needs_signin_email ? (
+              <Button type="button" variant="outline" onClick={() => setShowSigninEmailPrompt(true)}>
+                Add sign-in email
+              </Button>
+            ) : user?.email && (
+              <Link href="/support" target="_blank" rel="noopener noreferrer">Get help changing your email</Link>
+            )}
+          </div>
         </div>
 
         {/* Player Info */}

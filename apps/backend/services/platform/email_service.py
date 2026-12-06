@@ -261,9 +261,10 @@ async def send_verification_code_email(
     """
     subject = f"Your {APP_NAME} verification code"
     body = (
-        f"Welcome to {APP_NAME}!\n\n"
-        f"Your verification code is: {code}\n\n"
-        "This code will expire in 10 minutes.\n"
+        f"Your {APP_NAME} verification code\n\n"
+        f"{code}\n\n"
+        "Return to Beach League and enter this code within 10 minutes.\n"
+        "If you requested more than one code, use the newest one.\n"
         "If you did not request this code, you can safely ignore this email.\n"
     )
     return await _send_code_email(
