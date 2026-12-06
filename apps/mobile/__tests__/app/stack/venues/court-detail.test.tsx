@@ -568,6 +568,11 @@ describe('CourtDetailScreen — attendance and Home Courts', () => {
     expect(client.getQueryData(courtKeys.myCheckIn(7))).toEqual(newer);
     await act(async () => { finishRead(newer); });
     expect(await screen.findByRole('button', { name: 'Check In' })).toBeEnabled();
+    mockGetMyCourtCheckIn.mockReturnValue(new Promise(() => {}));
+    await act(async () => {
+      void client.invalidateQueries({ queryKey: courtKeys.myCheckIn(7) });
+    });
+    expect(screen.getByRole('button', { name: 'Check In' })).toBeEnabled();
   });
 
   it('keeps attendance errors distinct from zero and retries them', async () => {

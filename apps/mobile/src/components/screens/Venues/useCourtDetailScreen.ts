@@ -37,6 +37,10 @@ export function useCourtDetailScreen(idOrSlug: number | string) {
   const activeUntil = expiresAt != null && Date.parse(expiresAt) > Date.now() ? expiresAt : null;
   const awaitingCheckInConfirmation = checkIn.data?.court_id === courtId &&
     Date.parse(checkIn.data.expires_at) > Date.now() && (status.isFetching || status.isPaused);
+  const resetCheckIn = checkIn.reset;
+  useEffect(() => {
+    if (checkIn.isSuccess && status.fetchStatus === 'idle') resetCheckIn();
+  }, [checkIn.isSuccess, resetCheckIn, status.fetchStatus]);
   const save = detail.data != null && !detail.data.is_saved;
   const canToggleSaved = hasPlayer && courtId > 0;
 
