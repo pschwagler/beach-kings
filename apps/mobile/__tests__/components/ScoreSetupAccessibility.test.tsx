@@ -111,9 +111,38 @@ describe('score setup accessibility', () => {
     expect(screen.queryByTestId('roster-pill-shared_league')).toBeNull();
     expect(screen.queryByTestId('roster-pill-friend')).toBeNull();
     expect(screen.queryByTestId('roster-pill-recent_opp')).toBeNull();
-    expect(screen.getByLabelText('Add Taylor Beach').props.className).toContain(
-      'min-h-touch',
+    expect(screen.getByLabelText('Add Taylor Beach, In league').props.className).toContain(
+      'min-h-[58px]',
     );
+  });
+
+  it('announces a seated chip assignment without dimming its text', () => {
+    const player: RosterPlayer = {
+      player_id: 42,
+      display_name: 'Taylor Beach',
+      initials: 'TB',
+      avatar_url: null,
+      is_guest: false,
+      isSession: true,
+      tags: [],
+    };
+    const onSelectPlayer = jest.fn();
+
+    render(
+      <RosterPicker
+        roster={[player]}
+        team1={EMPTY_TEAM}
+        team2={[player, EMPTY_SLOT]}
+        search=""
+        onSearch={jest.fn()}
+        onSelectPlayer={onSelectPlayer}
+      />,
+    );
+
+    const chip = screen.getByRole('button', { name: 'Taylor Beach, on Team 2' });
+    expect(chip).toBeDisabled();
+    expect(chip.props.className).not.toContain('opacity');
+    expect(screen.getByText('T2')).toHaveProp('className', 'text-caption font-bold text-warning');
   });
 
   it('stacks compact team summaries so scaled labels retain usable width', () => {

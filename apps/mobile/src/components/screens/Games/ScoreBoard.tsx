@@ -175,12 +175,12 @@ function FilledChip({
           />
           <View className="flex-1">
             <AppText
-              className="text-[14px] font-bold text-default"
+              className="text-subhead font-bold text-default"
               numberOfLines={2}
             >
               {formatPlayerShort(slot.display_name)}
               {slot.is_guest === true && (
-                <AppText className="text-[12px] font-normal text-muted"> (guest)</AppText>
+                <AppText className="text-caption font-normal text-muted"> (guest)</AppText>
               )}
             </AppText>
           </View>
@@ -231,7 +231,7 @@ const PlayerChip = React.memo(function PlayerChip(
         }`}
       >
         <AppText
-          className={`text-[12px] ${
+          className={`text-subhead text-center ${
             isActive ? 'font-bold text-warning' : 'text-muted'
           }`}
         >
@@ -377,7 +377,7 @@ const BoardHalf = React.memo(function BoardHalf({
       }`}
     >
       <AppText
-        className={`text-[11px] font-bold uppercase tracking-widest ${
+        className={`text-caption font-bold uppercase tracking-wide ${
           isTeal ? 'text-brand-teal' : 'text-warning'
         }`}
       >
@@ -488,7 +488,7 @@ function CompactBoardHalf({
       }`}
     >
       <AppText
-        className={`text-[10px] font-bold uppercase tracking-wider ${
+        className={`shrink-0 text-caption font-bold ${
           isTeal ? 'text-brand-teal' : 'text-warning'
         }`}
       >
@@ -510,14 +510,14 @@ function CompactBoardHalf({
               accessibilityRole="button"
               accessibilityLabel={`Pick the ${slotOrdinal(idx)} player for Team ${team}`}
               accessibilityState={{ selected: isActive }}
-              className={`flex-1 px-2 py-[4px] rounded-[8px] items-center justify-center min-h-touch border ${
+              className={`flex-1 min-w-0 px-2 py-[4px] rounded-[8px] items-center justify-center min-h-touch border active:opacity-70 ${
                 isActive
                   ? 'border-brand-gold bg-warning-tint'
                   : 'border-dashed border-divider'
               }`}
             >
               <AppText
-                className={`text-[11px] ${
+                className={`text-subhead text-center ${
                   isActive ? 'font-bold text-warning' : 'text-muted'
                 }`}
               >
@@ -535,13 +535,12 @@ function CompactBoardHalf({
             accessibilityRole="button"
             accessibilityLabel={`${slotOrdinal(idx)} player for Team ${team}, ${slot.display_name}`}
             accessibilityState={{ selected: isActive }}
-            className={`flex-1 px-2 py-[4px] rounded-[8px] items-center justify-center min-h-touch ${
+            className={`flex-1 min-w-0 px-2 py-[4px] rounded-[8px] items-center justify-center min-h-touch border-2 active:opacity-70 ${
               isTeal ? 'bg-brand-teal' : 'bg-brand-gold'
-            }`}
+            } ${isActive ? (isTeal ? 'border-on-brand-teal' : 'border-on-brand-gold') : 'border-transparent'}`}
           >
             <AppText
-              className={`text-[11px] font-bold ${isTeal ? 'text-on-brand-teal' : 'text-on-brand-gold'}`}
-              numberOfLines={2}
+              className={`text-subhead text-center font-bold ${isTeal ? 'text-on-brand-teal' : 'text-on-brand-gold'}`}
             >
               {formatPlayerShort(slot.display_name)}
             </AppText>
@@ -697,7 +696,7 @@ function ScoreBoard({
     return (
       <View testID="scoreboard" className="border-b border-divider">
         {activeSlotLabel != null && (
-          <AppText testID="active-slot-label" className="bg-surface px-3 py-1.5 text-[12px] font-bold text-default">
+          <AppText testID="active-slot-label" className="bg-surface px-3 py-1.5 text-subhead font-bold text-default">
             {activeSlotLabel}
           </AppText>
         )}
@@ -730,7 +729,7 @@ function ScoreBoard({
   return (
     <View testID="scoreboard">
       {isBuilding && activeSlotLabel != null && (
-        <AppText testID="active-slot-label" className="bg-surface px-4 py-2 text-[13px] font-bold text-default">
+        <AppText testID="active-slot-label" className="bg-surface px-4 py-2 text-subhead font-bold text-default">
           {activeSlotLabel}
         </AppText>
       )}
