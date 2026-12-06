@@ -102,6 +102,14 @@ describe('routes', () => {
 describe('resolveUp', () => {
   const seg = (pattern: string): string[] => pattern.split('/');
 
+  it('uses the same range and league parsing when going up from linked matchup games', () => {
+    const pattern = seg('(stack)/my-stats/partner/[id]/games');
+    expect(resolveUp(pattern, { id: '10', days: '90', leagueId: '2' }))
+      .toBe('/(stack)/my-stats/partner/10?days=90&leagueId=2');
+    expect(resolveUp(pattern, { id: '10', days: ['30', '90'], leagueId: '2' }))
+      .toBe('/(stack)/my-stats/partner/10?leagueId=2');
+  });
+
   // Each case pins the Up target to the value the screen previously hardcoded
   // as `backFallback`, proving the centralized map preserves behavior.
   const staticCases: ReadonlyArray<readonly [string, string]> = [

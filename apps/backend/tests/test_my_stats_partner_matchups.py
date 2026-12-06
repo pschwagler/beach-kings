@@ -10,8 +10,47 @@ from backend.api.routes.users import router
 from backend.database.db import get_db_session
 from backend.database.models import League, Match, Player, Session, SessionStatus
 from backend.services.stats import my_stats_service
-from backend.services.stats.my_stats_matchups_service import get_partner_matchups
+from backend.services.stats.my_stats_matchups_service import (
+    get_partner_matchups,
+    get_shared_history,
+)
 from backend.services.stats.stats_calc_data import calculate_global_stats_async
+
+
+async def test_empty_ranked_range_keeps_only_an_active_shared_identity(db_session):
+    viewer, partner, first, second = [
+        Player(full_name=name) for name in ("River Test", "Cove Test", "Shore Test", "Tide Test")
+    ]
+    pickup = Session(
+        name="Unranked pickup", date=date.today().isoformat(), status=SessionStatus.SUBMITTED
+    )
+    db_session.add_all([viewer, partner, first, second, pickup])
+    await db_session.flush()
+    db_session.add(
+        Match(
+            session_id=pickup.id,
+            team1_player1_id=viewer.id,
+            team1_player2_id=partner.id,
+            team2_player1_id=first.id,
+            team2_player2_id=second.id,
+            team1_score=21,
+            team2_score=16,
+            winner=1,
+            is_ranked=False,
+            ranked_intent=False,
+        )
+    )
+    await db_session.flush()
+
+    empty = await get_shared_history(db_session, viewer.id, partner.id, against=False)
+    assert empty is not None
+    assert empty.player.name == "Cove Test"
+    assert empty.record.games_played == 0 and empty.games == []
+    assert await get_shared_history(db_session, viewer.id, partner.id, against=True) is None
+
+    partner.deleted_at = datetime.now(timezone.utc)
+    await db_session.flush()
+    assert await get_shared_history(db_session, viewer.id, partner.id, against=False) is None
 
 
 async def test_partner_matchups_include_both_sides_and_respect_stats_filters(

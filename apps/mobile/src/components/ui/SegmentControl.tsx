@@ -16,10 +16,12 @@ import {
 import { usePaletteColors } from '@/theme/usePaletteColors';
 
 interface SegmentControlBaseProps {
+  readonly accessibilityLabel?: string;
   readonly className?: string;
   readonly testID?: string;
   readonly segmentTestIDPrefix?: string;
   readonly compact?: boolean;
+  readonly minSegmentWidth?: number;
 }
 
 interface KeyedSegmentControlProps<Value extends string> {
@@ -35,10 +37,12 @@ export default function SegmentControl<Value extends string = string>(
   props: SegmentControlProps<Value>,
 ): React.ReactNode {
   const {
+    accessibilityLabel,
     className = '',
     testID,
     segmentTestIDPrefix,
     compact = false,
+    minSegmentWidth = compact ? 76 : 96,
     items,
     value,
     onValueChange,
@@ -51,6 +55,7 @@ export default function SegmentControl<Value extends string = string>(
       showsHorizontalScrollIndicator={false}
       testID={testID}
       accessibilityRole="tablist"
+      accessibilityLabel={accessibilityLabel}
       style={{ flexGrow: 0 }}
       className={`flex-row bg-elevated rounded-lg border border-divider p-1 ${className}`}
       contentContainerClassName="flex-row grow"
@@ -69,7 +74,7 @@ export default function SegmentControl<Value extends string = string>(
             disabled={item.disabled}
             onPress={() => onValueChange(item.value)}
             style={{
-              minWidth: compact ? 76 : 96,
+              minWidth: minSegmentWidth,
               flexGrow: 1,
               flexBasis: 0,
               backgroundColor: isSelected ? palette.brandTeal : 'transparent',

@@ -1,9 +1,10 @@
 import React from 'react';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import SharedStatsScreen from '@/components/screens/Games/SharedStatsScreen';
-import { matchupRouteInteger } from '@/components/screens/Games/partnerMatchupParams';
+import { matchupRouteDays, matchupRouteInteger } from '@/features/stats/routeScope';
 
 export default function SharedStatsRoute(): React.ReactNode {
+  const router = useRouter();
   const params = useLocalSearchParams<{
     id: string;
     relationship?: string;
@@ -17,8 +18,9 @@ export default function SharedStatsRoute(): React.ReactNode {
     <SharedStatsScreen
       playerId={matchupRouteInteger(params.id) ?? 0}
       relationship={relationship}
-      days={matchupRouteInteger(params.days)}
+      days={matchupRouteDays(params.days)}
       leagueId={matchupRouteInteger(params.leagueId)}
+      onDaysChange={(days) => router.setParams({ days: days == null ? undefined : String(days) })}
     />
   );
 }

@@ -16,7 +16,10 @@ export default function MatchupGameCard({ game, teammate }: {
         <AppText className="text-[13px] text-muted">{historySessionDate(game.session_date)}</AppText>
         <ResultBadge result={game.result} />
       </View>
-      <AppText className="text-xl font-bold text-default">
+      <AppText
+        accessibilityLabel={`Your score ${game.my_score}, opponent score ${game.opponent_score}`}
+        className="text-xl font-bold text-default"
+      >
         {formatGameScore(game.my_score, game.opponent_score)}
       </AppText>
       {teammate != null && <AppText className="text-[13px] text-muted">You &amp; {teammate}</AppText>}

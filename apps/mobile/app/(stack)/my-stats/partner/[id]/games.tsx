@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
 import PartnerMatchupGamesScreen from '@/components/screens/Games/PartnerMatchupGamesScreen';
-import { matchupRouteInteger } from '@/components/screens/Games/partnerMatchupParams';
+import { matchupRouteDays, matchupRouteInteger } from '@/features/stats/routeScope';
 
 export default function PartnerMatchupGamesRoute(): React.ReactNode {
   const params = useLocalSearchParams<{
@@ -22,7 +22,7 @@ export default function PartnerMatchupGamesRoute(): React.ReactNode {
   return (
     <PartnerMatchupGamesScreen
       partnerId={matchupRouteInteger(params.id) ?? 0}
-      days={matchupRouteInteger(params.days)}
+      days={matchupRouteDays(params.days)}
       leagueId={matchupRouteInteger(params.leagueId)}
       opponent={opponent}
     />

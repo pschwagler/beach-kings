@@ -75,6 +75,23 @@ def _player(player_id: int, name: str | None, deleted_at: object | None) -> MySt
     )
 
 
+_TEAM1 = (Match.team1_player1_id, Match.team1_player2_id)
+_TEAM2 = (Match.team2_player1_id, Match.team2_player2_id)
+
+
+def _match_relationship(player_id: int, peer_id: int, against: bool):
+    on_team1 = or_(*[position == player_id for position in _TEAM1])
+    on_team2 = or_(*[position == player_id for position in _TEAM2])
+    peer_on_team1 = or_(*[position == peer_id for position in _TEAM1])
+    peer_on_team2 = or_(*[position == peer_id for position in _TEAM2])
+    if against:
+        relationship = or_(and_(on_team1, peer_on_team2), and_(on_team2, peer_on_team1))
+    else:
+        on_team1 = and_(on_team1, peer_on_team1)
+        relationship = or_(on_team1, and_(on_team2, peer_on_team2))
+    return on_team1, relationship
+
+
 def _shared_games(
     player_id: int,
     peer_id: int,
@@ -84,18 +101,8 @@ def _shared_games(
     *,
     against: bool = False,
 ) -> Subquery:
-    team1 = (Match.team1_player1_id, Match.team1_player2_id)
-    team2 = (Match.team2_player1_id, Match.team2_player2_id)
-
-    on_team1 = or_(team1[0] == player_id, team1[1] == player_id)
-    on_team2 = or_(team2[0] == player_id, team2[1] == player_id)
-    peer_on_team1 = or_(team1[0] == peer_id, team1[1] == peer_id)
-    peer_on_team2 = or_(team2[0] == peer_id, team2[1] == peer_id)
-    if against:
-        relationship = or_(and_(on_team1, peer_on_team2), and_(on_team2, peer_on_team1))
-    else:
-        on_team1 = and_(on_team1, peer_on_team1)
-        relationship = or_(on_team1, and_(on_team2, peer_on_team2))
+    team1, team2 = _TEAM1, _TEAM2
+    on_team1, relationship = _match_relationship(player_id, peer_id, against)
 
     teammate_id = case(
         (team1[0] == player_id, team1[1]),
@@ -141,6 +148,34 @@ def _shared_games(
     if not include_tournaments:
         query = query.where(~tournament_for_session(Match.session_id).exists())
     return query.subquery()
+
+
+async def _has_visible_shared_game(
+    session: AsyncSession,
+    player_id: int,
+    peer_id: int,
+    league_id: int | None,
+    against: bool,
+    include_tournaments: bool,
+) -> bool:
+    """Confirm the viewer can identify an active peer outside the selected range."""
+    _, relationship = _match_relationship(player_id, peer_id, against)
+    query = (
+        select(Match.id)
+        .outerjoin(Session, Match.session_id == Session.id)
+        .where(
+            relationship,
+            or_(
+                Session.status.in_(_SUBMITTED_STATUSES),
+                and_(Session.id.is_(None), Match.ranked_intent.is_(True)),
+            ),
+        )
+    )
+    if league_id is not None:
+        query = query.where(Session.league_id == league_id)
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
+    return await session.scalar(query.limit(1)) is not None
 
 
 def _with_opponents(games: Subquery):
@@ -368,7 +403,17 @@ async def get_shared_history(
     ).select_from(games)
     record = (await session.execute(counts)).one()
     if not (record.wins or record.losses or record.ties):
-        return None
+        if before is not None or not await _has_visible_shared_game(
+            session, player_id, peer_id, league_id, against, include_tournaments
+        ):
+            return None
+        return MyStatsSharedHistory(
+            player=peer,
+            record=_Record().summary(),
+            has_hidden_games=False,
+            games=[],
+            next_cursor=None,
+        )
 
     teammate = aliased(Player)
     details = (

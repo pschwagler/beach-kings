@@ -6,33 +6,64 @@ import type { MyStatsRelationship } from '@beach-kings/shared';
 import SectionError from '@/components/home/SectionError';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
 import AppText from '@/components/ui/AppText';
-import Badge from '@/components/ui/Badge';
 import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import LoadingSkeleton from '@/components/ui/LoadingSkeleton';
+import SegmentControl from '@/components/ui/SegmentControl';
 import TopNav from '@/components/ui/TopNav';
-import { pluralize } from '@/lib/formatters';
 import { routes } from '@/lib/navigation';
 import MatchupGameCard from './MatchupGameCard';
+import SharedStatsHeader from './SharedStatsHeader';
 import { matchupPeriodLabel } from './partnerMatchupParams';
 import { useSharedStatsScreen } from './useSharedStatsScreen';
 
-export default function SharedStatsScreen({ relationship, playerId, days, leagueId }: {
+const RANGES = [
+  { value: 'all', label: 'All time', days: null },
+  { value: '30d', label: '30D', accessibilityLabel: 'Past 30 days', days: 30 },
+  { value: '90d', label: '90D', accessibilityLabel: 'Past 90 days', days: 90 },
+  { value: '1y', label: '1Y', accessibilityLabel: 'Past year', days: 365 },
+] as const;
+
+export default function SharedStatsScreen({ relationship, playerId, days, leagueId, onDaysChange }: {
   readonly relationship: MyStatsRelationship | null;
   readonly playerId: number;
   readonly days: number | null;
   readonly leagueId: number | null;
+  readonly onDaysChange: (days: number | null) => void;
 }): React.ReactNode {
   const router = useRouter();
   const filters = { days, league_id: leagueId };
   const {
-    query, history, games, canViewProfile, friendAction, onRefresh, sendFriendRequest, isSending, sendFailed,
+    query, history, games, profilePlayer, friendStatusLabel, onRefresh,
   } = useSharedStatsScreen(relationship, playerId, filters);
   const isPartner = relationship === 'partner';
+  const range = RANGES.find((option) => option.days === days)?.value ?? 'custom';
+  const scope = JSON.stringify([relationship, playerId, days, leagueId]);
+  const hasGames = history != null && history.record.games_played > 0;
+  const header = history == null ? null : (
+    <SharedStatsHeader
+      isPartner={isPartner}
+      name={history.player.name}
+      avatarUrl={profilePlayer?.profile_picture_url}
+      record={hasGames ? history.record : undefined}
+      friendStatusLabel={friendStatusLabel}
+      onProfile={profilePlayer == null ? undefined : () => router.push(routes.player(playerId))}
+      onExplore={isPartner && hasGames ? () => router.push(routes.myStatsPartner(playerId, filters)) : undefined}
+    />
+  );
 
   let content: React.ReactNode;
-  if (relationship == null || playerId === 0 || history === null) {
-    content = <EmptyState title="No shared games" description="There are no shared games available in this period." />;
+  if (relationship == null || playerId === 0 || history === null || history?.record.games_played === 0) {
+    content = (
+      <View className="flex-1">
+        {header != null && <View className="px-4 pt-5">{header}</View>}
+        <EmptyState
+          title="No shared games"
+          description={days == null ? 'All time shows ranked games. Select a shorter range to check recent games.'
+            : 'There are no shared games available in this period.'}
+        />
+      </View>
+    );
   } else if (history === undefined && query.isError) {
     content = <EmptyState title="Could not load shared stats" primaryAction={{ label: 'Try again', onPress: onRefresh }} />;
   } else if (history === undefined) {
@@ -43,10 +74,9 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
       </View>
     );
   } else {
-    const { record } = history;
-    const statusLabel = friendAction?.canRespond ? 'Request received' : friendAction?.profileLabel;
     content = (
       <RefreshFlatList
+        key={scope}
         data={games}
         keyExtractor={(game) => String(game.id)}
         renderItem={({ item }) => <MatchupGameCard game={item} teammate={isPartner ? undefined : item.teammate.name} />}
@@ -54,44 +84,11 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
         contentContainerClassName="px-4 pb-8 pt-5"
         onRefresh={onRefresh}
         refreshLabel="shared stats and games"
-        refreshScope={JSON.stringify([relationship, playerId, days, leagueId])}
+        refreshScope={scope}
         ListHeaderComponent={(
           <View className="gap-4 pb-3">
             {query.isRefetchError && <SectionError message="Your shared stats may be out of date." onRetry={onRefresh} />}
-            <View className="gap-1">
-              <AppText className="text-[13px] font-semibold text-muted">{matchupPeriodLabel(days)}</AppText>
-              <AppText accessibilityRole="header" className="text-2xl font-bold text-default">
-                {isPartner ? 'You & ' : 'You vs '}{history.player.name}
-              </AppText>
-              <View className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-                <AppText className="font-bold text-default">
-                  {record.wins}W · {record.losses}L{record.ties > 0 ? ` · ${record.ties}T` : ''}
-                </AppText>
-                <AppText className="text-[13px] text-muted">
-                  {pluralize(record.games_played, 'game')} · {record.win_rate}% win rate
-                </AppText>
-              </View>
-            </View>
-            {(canViewProfile || isPartner) && (
-              <View className="flex-row flex-wrap items-center gap-2">
-                {friendAction?.canAdd || isSending ? (
-                  <Button title="Add Friend" onPress={sendFriendRequest} loading={isSending} />
-                ) : statusLabel != null ? <Badge label={statusLabel} variant="info" /> : null}
-                {canViewProfile && (
-                  <Button title="View Profile" variant="outline" onPress={() => router.push(routes.player(playerId))} />
-                )}
-                {isPartner && (
-                  <Button
-                    title="Explore Matchups"
-                    variant="outline"
-                    onPress={() => router.push(routes.myStatsPartner(playerId, filters))}
-                  />
-                )}
-              </View>
-            )}
-            {sendFailed && friendAction?.canAdd && (
-              <AppText accessibilityRole="alert" className="text-sm text-danger">Could not send the friend request. Try again.</AppText>
-            )}
+            {header}
             <View className="gap-1">
               <AppText accessibilityRole="header" className="text-[15px] font-bold text-default">Game History</AppText>
               {games.length > 0 && <AppText className="text-[13px] text-muted">Your score first</AppText>}
@@ -121,6 +118,25 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top', 'bottom']} testID="shared-stats-screen">
       <TopNav title={title} showBack />
+      {relationship != null && playerId > 0 && (
+        <View className="gap-1 px-4 pt-3">
+          <SegmentControl
+            items={RANGES}
+            value={range}
+            onValueChange={(value) => {
+              const selected = RANGES.find((option) => option.value === value);
+              if (selected != null && selected.days !== days) onDaysChange(selected.days);
+            }}
+            compact
+            minSegmentWidth={60}
+            accessibilityLabel="Shared stats time range"
+            segmentTestIDPrefix="shared-stats-range"
+          />
+          {range === 'custom' && (
+            <AppText className="text-[13px] font-semibold text-muted">{matchupPeriodLabel(days)}</AppText>
+          )}
+        </View>
+      )}
       {content}
     </SafeAreaView>
   );

@@ -10,6 +10,8 @@
  * router.push(routes.league(42));
  */
 
+import { matchupRouteDays, matchupRouteInteger } from '@/features/stats/routeScope';
+
 /**
  * The four destinations reachable from the Social hub subnav. Canonical source
  * of the tab keys; `SocialSubnav` re-exports this so components and route
@@ -305,8 +307,8 @@ export const routeUp: Record<string, UpTarget> = {
   '(stack)/my-stats/shared/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]/games': (p) => routes.myStatsPartner(Number(firstParam(p.id)), {
-    days: Number(firstParam(p.days)) || null,
-    league_id: Number(firstParam(p.leagueId)) || null,
+    days: matchupRouteDays(p.days),
+    league_id: matchupRouteInteger(p.leagueId),
   }),
   '(stack)/edit-profile': routes.profile(),
   '(stack)/profile/home-courts': routes.profile(),
