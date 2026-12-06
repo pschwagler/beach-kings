@@ -7,6 +7,12 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      backend_shards:
+        description: Number of backend test shards
+        type: choice
+        options: ['2', '4']
+        default: '2'
 
 defaults:
   run:
@@ -87,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: ${{ fromJSON(inputs.backend_shards == '4' && '[1,2,3,4]' || '[1,2]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -150,7 +156,7 @@ jobs:
           BACKEND_CI_REPORT_TOKEN: ${{ github.token }}
         run: |
           python -m unittest discover -s .github/ci -p 'test_*.py'
-          python .github/ci/run_backend_tests.py --shard ${{ matrix.shard }}
+          python .github/ci/run_backend_tests.py --shard ${{ matrix.shard }} --shard-count ${{ strategy.job-total }}
 
       - name: Upload backend diagnostics
         timeout-minutes: 1
@@ -182,7 +188,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Require both backend shards to pass
+      - name: Require all backend shards to pass
         env:
           SHARD_RESULT: ${{ needs.test-backend-shard.result }}
         run: test "$SHARD_RESULT" = success
@@ -204,9 +210,17 @@ jobs:
           path: coverage-input
 
       - name: Combine coverage and enforce 82%
+        env:
+          SHARD_COUNT: ${{ inputs.backend_shards == '4' && '4' || '2' }}
         run: |
+          coverage_files=()
+          for ((shard = 1; shard <= SHARD_COUNT; shard++)); do
+            file="coverage-input/backend-coverage-data-${shard}/.coverage"
+            test -s "$file"
+            coverage_files+=("$file")
+          done
           python -m pip install -r requirements-coverage.txt
-          python -m coverage combine coverage-input/backend-coverage-data-{1,2}/.coverage
+          python -m coverage combine "${coverage_files[@]}"
           python -m coverage xml -o apps/backend/coverage.xml
           python -m coverage report --fail-under=82
 
