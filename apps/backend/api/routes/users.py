@@ -167,16 +167,17 @@ async def update_current_user(
     """
     Update the current user's account information.
 
-    Accepts ``email``, ``profile_is_private``, and ``show_game_history``.
-    Phone number cannot be changed.  Only fields that are non-null in the
+    Accepts ``profile_is_private`` and ``show_game_history``.
+    Sign-in details use their own verification flow.  Only fields that are non-null in the
     request body are written; omitted fields are left unchanged.
     Requires authentication.
     """
+    if payload.email is not None and payload.email.strip().lower() != current_user.get("email"):
+        raise HTTPException(422, "Verify your new email address before adding it.")
     try:
         success = await user_service.update_user(
             session=session,
             user_id=current_user["id"],
-            email=payload.email,
             profile_is_private=payload.profile_is_private,
             show_game_history=payload.show_game_history,
         )

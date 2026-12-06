@@ -34,8 +34,10 @@ from backend.services import (
     auth_delivery_service,
 )
 from backend.api.auth_dependencies import get_current_user
+from backend.services.auth import signin_email_service
 from backend.services.platform import feature_flag_service
 from backend.api.provider_errors import SafeAppleAuthError
+from backend.models.schemas.auth import AddSigninEmailRequest
 from backend.models.schemas import (
     SignupRequest,
     LoginRequest,
@@ -332,6 +334,11 @@ async def login(
     """Login with phone number or email and password."""
     if payload.phone_number:
         await _require_phone_auth(http_request, session)
+    bad_credentials = (
+        HTTPException(401, "That email or password doesn’t match.")
+        if payload.email
+        else INVALID_CREDENTIALS_RESPONSE
+    )
     try:
         user = None
         if payload.phone_number:
@@ -347,19 +354,14 @@ async def login(
             email = identifier
             user = await user_service.get_user_by_email(session, email)
 
-        if not user:
+        if not user or not user.get("password_hash"):
             auth_service.verify_password(payload.password, _DUMMY_PASSWORD_HASH)
             await rate_limiting_service.record_login_failure(http_request, identifier)
-            raise INVALID_CREDENTIALS_RESPONSE
-
-        if not user.get("password_hash"):
-            auth_service.verify_password(payload.password, _DUMMY_PASSWORD_HASH)
-            await rate_limiting_service.record_login_failure(http_request, identifier)
-            raise INVALID_CREDENTIALS_RESPONSE
+            raise bad_credentials
 
         if not auth_service.verify_password(payload.password, user["password_hash"]):
             await rate_limiting_service.record_login_failure(http_request, identifier)
-            raise INVALID_CREDENTIALS_RESPONSE
+            raise bad_credentials
 
         await rate_limiting_service.clear_login_failures(http_request, identifier)
 
@@ -1600,8 +1602,70 @@ async def logout(
         raise HTTPException(status_code=500, detail="Error during logout. Please try again.")
 
 
+@router.post("/api/auth/email/add/request")
+async def request_signin_email(
+    request: Request,
+    payload: AddSigninEmailRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Confirm the existing password and send a code to the new address."""
+    email = signin_email_service.normalize_link_email(payload.email)
+    user_id = current_user["id"]
+    scope = f"email-link:{user_id}"
+    await rate_limiting_service.ensure_login_available(request, scope)
+    await rate_limiting_service.reserve_password_work(request)
+    user = await signin_email_service.lock_eligible_account(session, user_id)
+    if not auth_service.verify_password(payload.current_password, user.password_hash):
+        await rate_limiting_service.record_login_failure(request, scope)
+        raise HTTPException(400, "That password doesn’t match. Check it and try again.")
+
+    await rate_limiting_service.clear_login_failures(request, scope)
+    reservation = await rate_limiting_service.reserve_code_delivery(
+        request, email, channel="email", account_id=user_id
+    )
+    created = await user_service.create_verification_code(
+        session=session,
+        email=email,
+        email_link_user_id=user_id,
+        code=auth_service.generate_verification_code(),
+        delivery_channel="email",
+        delivery_purpose="signup",
+    )
+    if not created:
+        await rate_limiting_service.release_code_delivery(reservation)
+        raise HTTPException(503, "Couldn’t send a code right now. Try again shortly.")
+
+    return {"status": "success"}
+
+
+@router.post("/api/auth/email/add/verify")
+async def verify_signin_email(
+    request: Request,
+    payload: EmailVerifyRequest,
+    current_user: dict = Depends(get_current_user),
+    session: AsyncSession = Depends(get_db_session),
+):
+    """Attach an address only after verifying the code issued to this account."""
+    email = signin_email_service.normalize_link_email(payload.email)
+    if current_user.get("email") == email and await signin_email_service.was_verified(
+        session, current_user["id"], email, payload.code
+    ):
+        return {"status": "success"}
+    scope = f"email-link:{current_user['id']}"
+    await rate_limiting_service.ensure_verification_available(request, scope)
+    user = await signin_email_service.lock_eligible_account(session, current_user["id"])
+    if not await signin_email_service.attach_verified_email(session, user, email, payload.code):
+        await rate_limiting_service.record_verification_failure(scope)
+        raise HTTPException(
+            400, "That code is incorrect or expired. Try again or request a new code."
+        )
+    return {"status": "success"}
+
+
 @router.get("/api/auth/me", response_model=UserResponse)
 async def get_current_user_info(
+    request: Request,
     current_user: dict = Depends(get_current_user),
     session: AsyncSession = Depends(get_db_session),
 ):
@@ -1610,7 +1674,14 @@ async def get_current_user_info(
     from backend.services import role_service
 
     is_admin = await role_service.is_system_admin(session, current_user["id"])
-    return _build_user_response(current_user, moderation, is_system_admin=is_admin)
+    response = _build_user_response(current_user, moderation, is_system_admin=is_admin)
+    if signin_email_service.needs_signin_email(current_user):
+        platform = request.headers.get("X-Client-Platform", "web")
+        phone_enabled = await feature_flag_service.resolve(
+            session, "phone_auth", current_user["id"], platform
+        )
+        response.needs_signin_email = not phone_enabled
+    return response
 
 
 @router.post("/api/auth/google/add", response_model=UserResponse)

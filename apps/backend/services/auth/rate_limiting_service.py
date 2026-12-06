@@ -195,6 +195,7 @@ async def reserve_code_delivery(
     identifier: str,
     *,
     channel: str,
+    account_id: int | None = None,
 ) -> DeliveryReservation:
     """Reserve identifier and tournament-safe network delivery capacity."""
     identifier_hash = _digest("identifier", identifier.strip().lower())
@@ -209,6 +210,8 @@ async def reserve_code_delivery(
             for limit, period in network_limits
         ),
     )
+    if account_id is not None:
+        limits += ((f"authrl:delivery:email-link:{account_id}:3600", 5, 3600),)
     return await _reserve(limits)
 
 

@@ -170,6 +170,11 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     }
   };
 
+  const handleCodeChange = (code: string) => {
+    setFormData((previous) => ({ ...previous, code }));
+    setErrorMessage('');
+  };
+
   const handleSwitchMode = (newMode: AuthMode) => {
     setShowPassword(false);
     setActiveMode(newMode);
@@ -538,7 +543,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
           {useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password') && (
             <label className="auth-modal__label">Email
-              <input type="email" name="email" placeholder="you@example.com" autoComplete="email" className="auth-modal__input" value={formData.email} onChange={handleInputChange} required />
+              <input type="email" name="email" placeholder="you@example.com" autoComplete={activeMode === 'sign-in' ? 'username' : 'email'} autoCapitalize="none" spellCheck={false} className="auth-modal__input" value={formData.email} onChange={handleInputChange} required />
             </label>
           )}
 
@@ -594,7 +599,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           {activeMode === 'reset-password-code' && (
             <VerificationCodeInput
               value={formData.code}
-              onChange={handleInputChange}
+              onChange={handleCodeChange}
               onSendCode={handleSendVerification}
               sendLabel="Resend code"
               isSubmitting={isSubmitting}
@@ -618,7 +623,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           {(activeMode === 'sms-login' || activeMode === 'verify') && (
             <VerificationCodeInput
               value={formData.code}
-              onChange={handleInputChange}
+              onChange={handleCodeChange}
               sendLabel={activeMode === 'verify' ? 'Resend code' : 'Send Code'}
               onSendCode={handleSendVerification}
               isSubmitting={isSubmitting}
@@ -637,6 +642,12 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
           {phoneEnabled && activeMode === 'sign-in' && !useEmail && <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => { setActiveMode('sms-login'); setErrorMessage(''); }}>Log in with a text code instead</button>}
           {activeMode === 'sms-login' && <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => handleSwitchMode('sign-in')}>Use a password instead</button>}
+
+          {activeMode === 'sign-in' && !phoneEnabled && (
+            <p className="auth-modal__legal-text">
+              Previously logged in with your phone number? <Link href="/support" target="_blank" rel="noopener noreferrer">Contact support</Link> for help accessing your account.
+            </p>
+          )}
 
           {activeMode === 'sign-in' && (
             <p className="auth-modal__legal-text">

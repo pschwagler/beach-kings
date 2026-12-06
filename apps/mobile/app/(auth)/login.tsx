@@ -35,10 +35,12 @@ import DevLoginPanel from '@/components/dev/DevLoginPanel';
 import { thirdPartyColors } from '@/theme/thirdPartyColors';
 import { getApiResponseErrorMessage } from '@/lib/apiError';
 import { getAppleAuthError } from '@/lib/appleAuthError';
+import { openSupportMailto, supportMailtoGeneral } from '@/lib/support';
 
 export default function LoginScreen(): React.ReactNode {
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [phoneLogin, setPhoneLogin] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const { login, loginWithGoogle, loginWithApple } = useAuth();
   const palette = usePaletteColors();
   const { isDark } = useTheme();
@@ -86,17 +88,15 @@ export default function LoginScreen(): React.ReactNode {
 
   const onSubmit = useCallback(
     async (values: LoginFormValues) => {
+      setLoginError('');
       try {
         await login({ email: values.email.trim(), password: values.password });
       } catch (error) {
         void hapticError();
-        Alert.alert(
-          'Login Failed',
-          getApiResponseErrorMessage(
-            error,
-            'Invalid email or password. Please try again.',
-          ),
-        );
+        setLoginError(getApiResponseErrorMessage(
+          error,
+          'Couldn’t log in right now. Check your connection and try again.',
+        ));
       }
     },
     [login],
@@ -181,12 +181,12 @@ export default function LoginScreen(): React.ReactNode {
                   <Input
                     placeholder="Email"
                     value={value}
-                    onChangeText={onChange}
+                    onChangeText={(value) => { onChange(value); setLoginError(''); }}
                     onBlur={onBlur}
                     keyboardType="email-address"
                     autoCapitalize="none"
-                    autoComplete="email"
-                    textContentType="emailAddress"
+                    autoComplete="username"
+                    textContentType="username"
                     returnKeyType="next"
                     blurOnSubmit={false}
                     onSubmitEditing={() => passwordRef.current?.focus()}
@@ -206,11 +206,11 @@ export default function LoginScreen(): React.ReactNode {
                     ref={passwordRef}
                     placeholder="Password"
                     value={value}
-                    onChangeText={onChange}
+                    onChangeText={(value) => { onChange(value); setLoginError(''); }}
                     onBlur={onBlur}
                     secureTextEntry
                     showPasswordToggle
-                    autoComplete="password"
+                    autoComplete="current-password"
                     textContentType="password"
                     returnKeyType="go"
                     onSubmitEditing={handleSubmit(onSubmit)}
@@ -232,6 +232,8 @@ export default function LoginScreen(): React.ReactNode {
               </AppText>
             </Pressable>
 
+            <FormError message={loginError} />
+
             <Button
               title="Log In"
               onPress={handleSubmit(onSubmit)}
@@ -241,6 +243,15 @@ export default function LoginScreen(): React.ReactNode {
             />
             {phoneEnabled && <Button title="Log in with phone" variant="ghost" disabled={isSubmitting}
               onPress={() => setPhoneLogin(true)} />}
+            {!phoneEnabled && (
+              <View>
+                <AppText className="text-footnote text-muted text-center">
+                  Previously logged in with your phone number?
+                </AppText>
+                <Button title="Get help accessing your account" variant="ghost"
+                  onPress={() => void openSupportMailto(supportMailtoGeneral())} />
+              </View>
+            )}
           </View>}
 
           <View className="flex-row items-center my-md">
