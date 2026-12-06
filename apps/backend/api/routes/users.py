@@ -26,6 +26,7 @@ from backend.services import interaction_policy, moderation_worker, role_service
 from backend.services.stats.my_stats_matchups_service import (
     get_partner_matchup_history,
     get_partner_matchups,
+    get_shared_history,
 )
 from backend.services.tournaments.access import can_view_tournament
 from backend.api.auth_dependencies import get_current_user, require_verified_player
@@ -33,6 +34,7 @@ from backend.models.schemas.stats import (
     MyStatsMatchupCursor,
     MyStatsMatchupHistory,
     MyStatsPartnerMatchups,
+    MyStatsSharedHistory,
 )
 from backend.models.schemas import (
     UserResponse,
@@ -308,16 +310,7 @@ async def get_my_partner_matchup_games(
     limit: int = Query(default=30, ge=1, le=100),
 ):
     """List shared games against one opponent or an exact opposing pair."""
-    if before_date is not None and before_id is None:
-        raise HTTPException(status_code=422, detail="The history cursor requires a game ID.")
-    before = (
-        MyStatsMatchupCursor(
-            session_date=before_date.isoformat() if before_date is not None else None,
-            id=before_id,
-        )
-        if before_id is not None
-        else None
-    )
+    before = _matchup_cursor(before_date, before_id)
     response.headers["Cache-Control"] = "private, no-store"
     return await get_partner_matchup_history(
         session,
@@ -330,6 +323,51 @@ async def get_my_partner_matchup_games(
         before=before,
         limit=limit,
         include_tournaments=await can_view_tournament(session, request, current_user),
+    )
+
+
+@router.get(
+    "/api/users/me/stats/relationships/{relationship}/{peer_id}",
+    response_model=MyStatsSharedHistory | None,
+)
+async def get_my_shared_games(
+    relationship: Literal["partner", "opponent"],
+    peer_id: int,
+    request: Request,
+    response: Response,
+    current_user: dict = Depends(require_verified_player),
+    session: AsyncSession = Depends(get_db_session),
+    league_id: int | None = Query(default=None, gt=0),
+    days: int | None = Query(default=None, ge=1, le=3650),
+    before_date: date | None = Query(default=None),
+    before_id: int | None = Query(default=None, gt=0),
+    limit: int = Query(default=30, ge=1, le=100),
+):
+    """List the viewer's shared record and accessible games in the given relationship."""
+    before = _matchup_cursor(before_date, before_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    return await get_shared_history(
+        session,
+        current_user["player_id"],
+        peer_id,
+        against=relationship == "opponent",
+        league_id=league_id,
+        days=days,
+        before=before,
+        limit=limit,
+        include_tournaments=await can_view_tournament(session, request, current_user),
+    )
+
+
+def _matchup_cursor(
+    before_date: date | None, before_id: int | None
+) -> MyStatsMatchupCursor | None:
+    if before_id is None:
+        if before_date is not None:
+            raise HTTPException(status_code=422, detail="The history cursor requires a game ID.")
+        return None
+    return MyStatsMatchupCursor(
+        session_date=before_date.isoformat() if before_date else None, id=before_id
     )
 
 

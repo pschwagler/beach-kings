@@ -10,6 +10,8 @@
  * router.push(routes.league(42));
  */
 
+import { matchupRouteDays, matchupRouteInteger } from '@/features/stats/routeScope';
+
 /**
  * The four destinations reachable from the Social hub subnav. Canonical source
  * of the tab keys; `SocialSubnav` re-exports this so components and route
@@ -119,6 +121,11 @@ export const routes = {
   // ---- Stack: personal ----
   myGames: () => '/(stack)/my-games' as const,
   myStats: () => '/(stack)/my-stats' as const,
+  myStatsShared: (relationship: 'partner' | 'opponent', playerId: number, filters: StatsScope) => {
+    const params = statsScopeParams(filters);
+    params.set('relationship', relationship);
+    return `/(stack)/my-stats/shared/${playerId}?${params}` as const;
+  },
   myStatsPartner: (partnerId: number, filters: StatsScope) => {
     const query = statsScopeParams(filters).toString();
     return query
@@ -297,10 +304,11 @@ export const routeUp: Record<string, UpTarget> = {
   // Games (personal)
   '(stack)/my-games': routes.profile(),
   '(stack)/my-stats': routes.profile(),
+  '(stack)/my-stats/shared/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]': routes.myStats(),
   '(stack)/my-stats/partner/[id]/games': (p) => routes.myStatsPartner(Number(firstParam(p.id)), {
-    days: Number(firstParam(p.days)) || null,
-    league_id: Number(firstParam(p.leagueId)) || null,
+    days: matchupRouteDays(p.days),
+    league_id: matchupRouteInteger(p.leagueId),
   }),
   '(stack)/edit-profile': routes.profile(),
   '(stack)/profile/home-courts': routes.profile(),

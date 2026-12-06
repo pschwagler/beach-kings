@@ -5,6 +5,8 @@ import type {
   MyStatsPayload,
   MyStatsPartnerMatchups,
   MyStatsMatchupHistory,
+  MyStatsRelationship,
+  MyStatsSharedHistory,
   MyGamesQueryParams,
   MyGamesResponse,
   UserMeResponse,
@@ -75,6 +77,18 @@ export function createUserMethods(api: AxiosInstance) {
     }, options?: ReadRequestOptions): Promise<MyStatsMatchupHistory | null> {
       const response = await getRead<MyStatsMatchupHistory | null>(
         api, `/api/users/me/stats/partners/${partnerId}/games`, { params }, options,
+      );
+      return response.data;
+    },
+
+    async getMyStatsSharedHistory(relationship: MyStatsRelationship, playerId: number, params: {
+      league_id?: number | null;
+      days?: number | null;
+      before_date?: string | null;
+      before_id?: number;
+    }, options?: ReadRequestOptions): Promise<MyStatsSharedHistory | null> {
+      const response = await getRead<MyStatsSharedHistory | null>(
+        api, `/api/users/me/stats/relationships/${relationship}/${playerId}`, { params }, options,
       );
       return response.data;
     },

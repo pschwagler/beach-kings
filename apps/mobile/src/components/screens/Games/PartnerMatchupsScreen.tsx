@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { MyStatsMatchupRecord } from '@beach-kings/shared';
@@ -11,6 +11,7 @@ import LoadingSkeleton from '@/components/ui/LoadingSkeleton';
 import SegmentControl from '@/components/ui/SegmentControl';
 import TopNav from '@/components/ui/TopNav';
 import { ChevronRightIcon } from '@/components/ui/icons';
+import { pluralize } from '@/lib/formatters';
 import { routes } from '@/lib/navigation';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import { matchupPeriodLabel } from './partnerMatchupParams';
@@ -22,23 +23,28 @@ const VIEWS = [
 ] as const;
 type MatchupView = typeof VIEWS[number]['value'];
 
+function recordLabel({ wins, losses, ties }: MyStatsMatchupRecord): string {
+  return `${wins}W · ${losses}L${ties > 0 ? ` · ${ties}T` : ''}`;
+}
+
+function recordSummary(record: MyStatsMatchupRecord): string {
+  return `${pluralize(record.games_played, 'game')} · ${record.win_rate}% win rate`;
+}
+
+function marginLabel(margin: number): string {
+  return `${margin > 0 ? '+' : ''}${margin} pts/game`;
+}
+
 function RecordLine({ record }: { readonly record: MyStatsMatchupRecord }): React.ReactNode {
-  const gamesLabel = record.games_played === 1 ? 'game' : 'games';
-  const margin = record.avg_point_diff;
-  const signedMargin = margin > 0 ? `+${margin}` : String(margin);
   return (
-    <View className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
-      <AppText className="font-bold text-default">
-        {record.wins}W · {record.losses}L{record.ties > 0 ? ` · ${record.ties}T` : ''}
-      </AppText>
+    <View className="gap-1">
+      <View className="flex-row flex-wrap items-baseline gap-x-3 gap-y-1">
+        <AppText className="font-bold text-default">{recordLabel(record)}</AppText>
+        <AppText className="text-[13px] text-muted">{recordSummary(record)}</AppText>
+      </View>
       <AppText className="text-[13px] text-muted">
-        {record.games_played} {gamesLabel} · {record.win_rate}% win rate
+        Avg. margin <AppText className="font-semibold text-default">{marginLabel(record.avg_point_diff)}</AppText>
       </AppText>
-      {margin != null && (
-        <AppText className="text-[13px] text-muted">
-          Avg. margin <AppText className="font-semibold text-default">{signedMargin} pts/game</AppText>
-        </AppText>
-      )}
     </View>
   );
 }
@@ -52,6 +58,8 @@ export default function PartnerMatchupsScreen({ partnerId, days, leagueId }: {
   const query = usePartnerMatchupsScreen(partnerId, filters);
   const router = useRouter();
   const palette = usePaletteColors();
+  const { fontScale, width } = useWindowDimensions();
+  const stackRecord = fontScale >= 1.3 || width < 340;
   const [view, setView] = useState<MatchupView>('teams');
   const onRefresh = () => query.refetch({ cancelRefetch: false });
   const data = query.data;
@@ -86,36 +94,59 @@ export default function PartnerMatchupsScreen({ partnerId, days, leagueId }: {
         {query.isError && <SectionError message="Your matchup stats may be out of date." onRetry={onRefresh} />}
         <View className="gap-2">
           <AppText className="text-[13px] font-semibold text-muted">{matchupPeriodLabel(days)}</AppText>
-          <AppText accessibilityRole="header" className="text-2xl font-bold text-default">
-            You &amp; {data.partner.name}
+          <AppText accessibilityRole="header" family="display" weight="bold" className="text-2xl text-default">
+            You and {data.partner.name}
           </AppText>
           <RecordLine record={data.record} />
         </View>
 
         <View className="gap-2">
           <AppText accessibilityRole="header" className="text-[15px] font-bold text-default">Played against</AppText>
-          <SegmentControl items={VIEWS} value={view} onValueChange={setView} compact segmentTestIDPrefix="matchup-view" />
+          <SegmentControl
+            items={VIEWS}
+            value={view}
+            onValueChange={setView}
+            compact
+            accessibilityLabel="Matchup breakdown"
+            segmentTestIDPrefix="matchup-view"
+          />
           {view === 'opponents' && (
             <AppText className="text-[13px] text-muted">
               A game counts for each opponent on the other side.
             </AppText>
           )}
-          <View className="overflow-hidden rounded-lg border border-divider bg-surface">
-            {data[view].map((row, index) => {
+          <View>
+            {!stackRecord && (
+              <View className="flex-row gap-2 border-b border-divider px-2 py-2" accessible={false}>
+                <AppText className="flex-1 text-[13px] font-semibold text-muted">Opponent</AppText>
+                <AppText className="w-[104px] text-right text-[13px] font-semibold text-muted">Record</AppText>
+                <View className="w-4" />
+              </View>
+            )}
+            {data[view].map((row) => {
               const opponentIds = row.players.map((player) => player.player_id ?? 0);
+              const name = row.players.map((player) => player.name).join(' / ');
+              const score = recordLabel(row);
+              const summary = recordSummary(row);
+              const margin = marginLabel(row.avg_point_diff);
               return (
                 <Pressable
                   key={opponentIds.join('/')}
-                  className={`min-h-touch flex-row items-center gap-3 px-3 py-3 active:bg-elevated ${index === 0 ? '' : 'border-t border-divider'}`}
+                  className="min-h-touch flex-row items-center gap-2 border-b border-divider px-2 py-3 active:bg-elevated"
                   accessibilityRole="button"
+                  accessibilityLabel={`${name}, ${score}, ${summary}, average margin ${margin}`}
                   accessibilityHint="View game scores and dates"
                   onPress={() => router.push(routes.myStatsPartnerGames(partnerId, opponentIds[0], opponentIds[1], filters))}
                 >
-                  <View className="min-w-0 flex-1 gap-1">
-                    <AppText className="font-bold text-default">
-                      {row.players.map((player) => player.name).join(' / ')}
-                    </AppText>
-                    <RecordLine record={row} />
+                  <View className={`min-w-0 flex-1 gap-1 ${stackRecord ? '' : 'flex-row items-start gap-x-2'}`}>
+                    <View className={stackRecord ? 'gap-1' : 'min-w-0 flex-1 gap-1'}>
+                      <AppText className="font-bold text-default">{name}</AppText>
+                      <AppText className="text-[13px] text-muted">{summary}</AppText>
+                    </View>
+                    <View className={stackRecord ? 'flex-row flex-wrap items-baseline gap-x-2' : 'w-[104px] items-end gap-1'}>
+                      <AppText className="font-bold text-default">{score}</AppText>
+                      <AppText className="text-[13px] text-muted">{margin}</AppText>
+                    </View>
                   </View>
                   <ChevronRightIcon size={16} color={palette.textMuted} />
                 </Pressable>

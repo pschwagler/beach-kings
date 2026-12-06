@@ -30,7 +30,7 @@ function DataRow({ row, stacked, showTies, columns, onPress }: {
   readonly stacked: boolean;
   readonly showTies: boolean;
   readonly columns: ReturnType<typeof breakdownColumns>;
-  readonly onPress?: () => void;
+  readonly onPress: () => void;
 }): React.ReactNode {
   const palette = usePaletteColors();
   const name = row.name;
@@ -39,7 +39,7 @@ function DataRow({ row, stacked, showTies, columns, onPress }: {
   const tieLabel = ties > 0 ? `, ${pluralize(ties, 'tie')}` : '';
   const resultLabel = `${pluralize(row.wins, 'win')}, ${pluralize(row.losses, 'loss', 'losses')}${tieLabel}`;
   const metrics = [row.games_played, record, `${row.win_rate}%`];
-  const chevron = onPress == null ? null : (
+  const chevron = (
     <View className="w-4 items-end" accessibilityElementsHidden importantForAccessibility="no">
       <ChevronRightIcon size={14} color={palette.textMuted} />
     </View>
@@ -76,16 +76,14 @@ function DataRow({ row, stacked, showTies, columns, onPress }: {
   const className = `min-h-touch px-3 py-2 ${stacked ? 'gap-1' : 'flex-row items-center'}`;
   const testID = `breakdown-row-${row.player_id}`;
 
-  return onPress == null ? (
-    <View className={className} testID={testID}>{content}</View>
-  ) : (
+  return (
     <Pressable
       className={`${className} active:bg-elevated`}
       testID={testID}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${name}, ${pluralize(row.games_played, 'game')}, ${resultLabel}, ${row.win_rate}% win rate`}
-      accessibilityHint="View your stats together"
+      accessibilityHint="View your shared stats and games"
     >
       {content}
     </Pressable>
@@ -94,12 +92,12 @@ function DataRow({ row, stacked, showTies, columns, onPress }: {
 
 interface BreakdownTableProps {
   readonly browse: BreakdownBrowse;
-  readonly onPressPartner: (partnerId: number) => void;
+  readonly onPressPlayer: (playerId: number) => void;
 }
 
 export default function BreakdownTable({
   browse,
-  onPressPartner,
+  onPressPlayer,
 }: BreakdownTableProps): React.ReactNode {
   const { fontScale } = useWindowDimensions();
   const stacked = fontScale >= 1.5;
@@ -170,7 +168,7 @@ export default function BreakdownTable({
                 </Pressable>
               );
             })}
-            {tab === 'partners' && !stacked && <View className="w-4" />}
+            {!stacked && <View className="w-4" />}
           </View>
           {rows.map((row) => (
             <View key={row.player_id} className="border-t border-divider">
@@ -179,7 +177,7 @@ export default function BreakdownTable({
                 stacked={stacked}
                 showTies={showTies}
                 columns={columns}
-                onPress={tab === 'partners' ? () => onPressPartner(row.player_id) : undefined}
+                onPress={() => onPressPlayer(row.player_id)}
               />
             </View>
           ))}

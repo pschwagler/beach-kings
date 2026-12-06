@@ -283,6 +283,30 @@ async def test_ordinary_history_and_session_reads_enforce_pilot_access(db_sessio
                 assert record["games_played"] == len(expected)
                 for field in ("games_played", "wins", "losses", "ties", "win_rate"):
                     assert partner_row[field] == record[field]
+                for relationship, peer_id, total in (
+                    ("partner", partner.id, len(expected)),
+                    ("opponent", opponent_id, len(matches)),
+                ):
+                    shared = await client.get(
+                        f"/api/users/me/stats/relationships/{relationship}/{peer_id}",
+                        params=filters,
+                        headers=headers,
+                    )
+                    assert shared.status_code == 200, shared.text
+                    assert shared.headers["Cache-Control"] == "private, no-store"
+                    payload = shared.json()
+                    row = next(
+                        row
+                        for row in stats.json()[f"{relationship}s"]
+                        if row["player_id"] == peer_id
+                    )
+                    assert payload["record"]["games_played"] == total
+                    assert payload["record"] == {field: row[field] for field in payload["record"]}
+                    assert "avg_point_diff" not in payload["record"]
+                    assert {game["id"] for game in payload["games"]} == expected
+                    assert payload["has_hidden_games"] is (
+                        relationship == "opponent" and not allowed
+                    )
             for path in (
                 f"/api/sessions/{backing.id}",
                 f"/api/sessions/{backing.id}/matches",

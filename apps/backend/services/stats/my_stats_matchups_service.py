@@ -1,10 +1,10 @@
-"""Matchup records for two players who played on the same side."""
+"""Records and game history for the viewer's own matchups."""
 
 from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from sqlalchemy import and_, case, func, or_, select, Subquery, tuple_
+from sqlalchemy import and_, case, false, func, or_, select, Subquery, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -17,10 +17,18 @@ from backend.models.schemas.stats import (
     MyStatsMatchupRecord,
     MyStatsMatchupRow,
     MyStatsPartnerMatchups,
+    MyStatsSharedGame,
+    MyStatsSharedHistory,
+    MyStatsSharedRecord,
 )
 from backend.services.players.player_lifecycle import historical_id, historical_name
 from backend.services.stats.my_stats_dates import session_day_key
-from backend.services.stats.my_stats_service import _SUBMITTED_STATUSES, _days_to_cutoff
+from backend.services.stats.my_stats_service import (
+    _SUBMITTED_STATUSES,
+    _days_to_cutoff,
+    has_opponent_aggregate,
+    has_ranked_tournament_games,
+)
 from backend.services.stats.stats_calc_data import stat_eligible_match_conditions
 from backend.services.tournaments.visibility import tournament_for_session
 
@@ -38,14 +46,25 @@ class _Record:
         self.ties += ties
         self.point_diff += point_diff
 
-    def stats(self) -> MyStatsMatchupRecord:
+    def summary(self, *, aggregate_precision: bool = False) -> MyStatsSharedRecord:
         games = self.wins + self.losses + self.ties
-        return MyStatsMatchupRecord(
+        win_ratio = self.wins / games if games else 0
+        if aggregate_precision:
+            # Lifetime aggregate rows store the ratio to three decimal places.
+            win_ratio = round(win_ratio, 3)
+        return MyStatsSharedRecord(
             games_played=games,
             wins=self.wins,
             losses=self.losses,
             ties=self.ties,
-            win_rate=round(self.wins / games * 100, 1) if games else 0,
+            win_rate=round(win_ratio * 100, 1),
+        )
+
+    def stats(self) -> MyStatsMatchupRecord:
+        summary = self.summary()
+        games = summary.games_played
+        return MyStatsMatchupRecord(
+            **summary.model_dump(),
             avg_point_diff=round(self.point_diff / games, 1) if games else 0,
         )
 
@@ -57,24 +76,41 @@ def _player(player_id: int, name: str | None, deleted_at: object | None) -> MySt
     )
 
 
+_TEAM1 = (Match.team1_player1_id, Match.team1_player2_id)
+_TEAM2 = (Match.team2_player1_id, Match.team2_player2_id)
+
+
+def _match_relationship(player_id: int, peer_id: int, against: bool):
+    on_team1 = or_(*[position == player_id for position in _TEAM1])
+    on_team2 = or_(*[position == player_id for position in _TEAM2])
+    peer_on_team1 = or_(*[position == peer_id for position in _TEAM1])
+    peer_on_team2 = or_(*[position == peer_id for position in _TEAM2])
+    if against:
+        relationship = or_(and_(on_team1, peer_on_team2), and_(on_team2, peer_on_team1))
+    else:
+        on_team1 = and_(on_team1, peer_on_team1)
+        relationship = or_(on_team1, and_(on_team2, peer_on_team2))
+    return on_team1, relationship
+
+
 def _shared_games(
     player_id: int,
-    partner_id: int,
+    peer_id: int,
     league_id: int | None,
     days: int | None,
     include_tournaments: bool,
+    *,
+    against: bool = False,
 ) -> Subquery:
-    team1 = (Match.team1_player1_id, Match.team1_player2_id)
-    team2 = (Match.team2_player1_id, Match.team2_player2_id)
+    team1, team2 = _TEAM1, _TEAM2
+    on_team1, relationship = _match_relationship(player_id, peer_id, against)
 
-    def is_partnership(team):
-        first, second = team
-        return or_(
-            and_(first == player_id, second == partner_id),
-            and_(first == partner_id, second == player_id),
-        )
-
-    on_team1 = is_partnership(team1)
+    teammate_id = case(
+        (team1[0] == player_id, team1[1]),
+        (team1[1] == player_id, team1[0]),
+        (team2[0] == player_id, team2[1]),
+        else_=team2[0],
+    ).label("teammate_id")
     opponent_a = case((on_team1, team2[0]), else_=team1[0])
     opponent_b = case((on_team1, team2[1]), else_=team1[1])
     first_id = func.least(opponent_a, opponent_b).label("first_id")
@@ -95,7 +131,9 @@ def _shared_games(
     query = (
         select(
             Match.id,
+            Match.session_id,
             session_day.label("session_date"),
+            teammate_id,
             first_id,
             second_id,
             case((on_team1, Match.team1_score), else_=Match.team2_score).label("my_score"),
@@ -104,13 +142,41 @@ def _shared_games(
         )
         .select_from(Match)
         .outerjoin(Session, Match.session_id == Session.id)
-        .where(or_(on_team1, is_partnership(team2)), *scope)
+        .where(relationship, *scope)
     )
     if league_id is not None:
         query = query.where(Session.league_id == league_id)
     if not include_tournaments:
         query = query.where(~tournament_for_session(Match.session_id).exists())
     return query.subquery()
+
+
+async def _has_visible_shared_game(
+    session: AsyncSession,
+    player_id: int,
+    peer_id: int,
+    league_id: int | None,
+    against: bool,
+    include_tournaments: bool,
+) -> bool:
+    """Confirm the viewer can identify an active peer outside the selected range."""
+    _, relationship = _match_relationship(player_id, peer_id, against)
+    query = (
+        select(Match.id)
+        .outerjoin(Session, Match.session_id == Session.id)
+        .where(
+            relationship,
+            or_(
+                Session.status.in_(_SUBMITTED_STATUSES),
+                and_(Session.id.is_(None), Match.ranked_intent.is_(True)),
+            ),
+        )
+    )
+    if league_id is not None:
+        query = query.where(Session.league_id == league_id)
+    if not include_tournaments:
+        query = query.where(~tournament_for_session(Match.session_id).exists())
+    return await session.scalar(query.limit(1)) is not None
 
 
 def _with_opponents(games: Subquery):
@@ -140,17 +206,17 @@ def _opponent_pair(row) -> list[MyStatsMatchupPlayer]:
     )
 
 
-async def _active_partner(
-    session: AsyncSession, player_id: int, partner_id: int
+async def _active_peer(
+    session: AsyncSession, player_id: int, peer_id: int
 ) -> MyStatsMatchupPlayer | None:
-    if player_id == partner_id:
+    if player_id == peer_id:
         return None
     row = (
         await session.execute(
-            select(Player.full_name).where(Player.id == partner_id, Player.deleted_at.is_(None))
+            select(Player.full_name).where(Player.id == peer_id, Player.deleted_at.is_(None))
         )
     ).one_or_none()
-    return _player(partner_id, row.full_name, None) if row is not None else None
+    return _player(peer_id, row.full_name, None) if row is not None else None
 
 
 def _breakdown_rows(
@@ -183,7 +249,7 @@ async def get_partner_matchups(
     include_tournaments: bool = False,
 ) -> MyStatsPartnerMatchups | None:
     """Return the viewer's shared record and two rollups of the same games."""
-    partner = await _active_partner(session, player_id, partner_id)
+    partner = await _active_peer(session, player_id, partner_id)
     if partner is None:
         return None
 
@@ -241,7 +307,7 @@ async def get_partner_matchup_history(
     include_tournaments: bool = False,
 ) -> MyStatsMatchupHistory | None:
     """Read the same games as the matchup record, in descending date and ID order."""
-    partner = await _active_partner(session, player_id, partner_id)
+    partner = await _active_peer(session, player_id, partner_id)
     if partner is None:
         return None
 
@@ -259,17 +325,8 @@ async def get_partner_matchup_history(
 
     # Zero represents a deleted player in the filter, so the result never exposes
     # or accepts a retained internal ID for a deleted player.
-    date_key = func.coalesce(labeled.c.session_date, "")
     query = select(labeled).where(matches_opponent)
-    if before is not None:
-        query = query.where(
-            tuple_(date_key, labeled.c.id) < tuple_(before.session_date or "", before.id)
-        )
-    rows = (
-        await session.execute(
-            query.order_by(date_key.desc(), labeled.c.id.desc()).limit(limit + 1)
-        )
-    ).all()
+    rows = await _history_page(session, query, labeled, before, limit)
     if not rows:
         return None
 
@@ -291,9 +348,114 @@ async def get_partner_matchup_history(
         partner=partner,
         opponents=opponents,
         games=games,
-        next_cursor=(
-            MyStatsMatchupCursor(session_date=games[-1].session_date, id=games[-1].id)
-            if len(rows) > limit
-            else None
+        next_cursor=_next_cursor(games, len(rows) > limit),
+    )
+
+
+async def _history_page(session, query, games, before, limit):
+    date_key = func.coalesce(games.c.session_date, "")
+    if before is not None:
+        query = query.where(
+            tuple_(date_key, games.c.id) < tuple_(before.session_date or "", before.id)
+        )
+    return (
+        await session.execute(query.order_by(date_key.desc(), games.c.id.desc()).limit(limit + 1))
+    ).all()
+
+
+def _next_cursor(games, has_more: bool) -> MyStatsMatchupCursor | None:
+    if has_more:
+        return MyStatsMatchupCursor(session_date=games[-1].session_date, id=games[-1].id)
+    return None
+
+
+async def get_shared_history(
+    session: AsyncSession,
+    player_id: int,
+    peer_id: int,
+    *,
+    against: bool,
+    league_id: int | None = None,
+    days: int | None = None,
+    before: MyStatsMatchupCursor | None = None,
+    limit: int = 30,
+    include_tournaments: bool = False,
+) -> MyStatsSharedHistory | None:
+    """Read the viewer's games with or against a player in the selected scope."""
+    peer = await _active_peer(session, player_id, peer_id)
+    if peer is None:
+        return None
+
+    # My Stats opponent records count tournament results. Partner history agrees
+    # with the existing partner matchup drill-down's visible-game scope.
+    games = _shared_games(
+        player_id, peer_id, league_id, days, include_tournaments or against, against=against
+    )
+    hidden = (
+        tournament_for_session(games.c.session_id).exists()
+        if against and not include_tournaments
+        else false()
+    )
+    counts = select(
+        func.count().filter(games.c.result == "W").label("wins"),
+        func.count().filter(games.c.result == "L").label("losses"),
+        func.count().filter(games.c.result == "D").label("ties"),
+        (func.count().filter(hidden) > 0).label("has_hidden_games"),
+    ).select_from(games)
+    record = (await session.execute(counts)).one()
+    if not (record.wins or record.losses or record.ties):
+        if before is not None:
+            return None
+        # My Stats already identifies opponents in viewer-scoped aggregates,
+        # even when their underlying tournament games are restricted.
+        known_opponent = against and await has_opponent_aggregate(
+            session, player_id, peer_id, league_id
+        )
+        if not known_opponent and not await _has_visible_shared_game(
+            session, player_id, peer_id, league_id, against, include_tournaments
+        ):
+            return None
+        return MyStatsSharedHistory(
+            player=peer,
+            record=_Record().summary(),
+            has_hidden_games=False,
+            games=[],
+            next_cursor=None,
+        )
+
+    teammate = aliased(Player)
+    details = (
+        _with_opponents(games)
+        .add_columns(
+            teammate.full_name.label("teammate_name"),
+            teammate.deleted_at.label("teammate_deleted_at"),
+        )
+        .join(teammate, games.c.teammate_id == teammate.id)
+    )
+    details = details.where(~hidden)
+    rows = await _history_page(session, details, games, before, limit)
+    page = [
+        MyStatsSharedGame(
+            id=row.id,
+            session_date=row.session_date,
+            my_score=row.my_score,
+            opponent_score=row.opponent_score,
+            result=row.result,
+            opponents=_opponent_pair(row),
+            teammate=_player(row.teammate_id, row.teammate_name, row.teammate_deleted_at),
+        )
+        for row in rows[:limit]
+    ]
+    aggregate_precision = days is None
+    if aggregate_precision and not against and not include_tournaments and league_id is None:
+        # This is the one lifetime breakdown computed directly from raw games.
+        aggregate_precision = not await has_ranked_tournament_games(session, player_id)
+    return MyStatsSharedHistory(
+        player=peer,
+        record=_Record(record.wins, record.losses, record.ties).summary(
+            aggregate_precision=aggregate_precision
         ),
+        has_hidden_games=record.has_hidden_games,
+        games=page,
+        next_cursor=_next_cursor(page, len(rows) > limit),
     )

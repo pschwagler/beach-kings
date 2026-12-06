@@ -368,17 +368,25 @@ async def _lifetime_partners_without_tournaments(
 ) -> List[Dict] | None:
     """Use the aggregate fast path unless this player has pilot games in it."""
     tournament = tournament_for_session(Match.session_id).exists()
-    games = (
+    if not await has_ranked_tournament_games(session, player_id):
+        return None
+
+    return await _relations_from_matches(
+        session, player_id, _ranked_games(player_id).where(~tournament), "partner", lifetime=True
+    )
+
+
+def _ranked_games(player_id: int):
+    return (
         select(Match.id)
         .outerjoin(Session, Match.session_id == Session.id)
         .where(_player_team_clause(player_id), *stat_eligible_match_conditions())
     )
-    if await session.scalar(games.where(tournament).limit(1)) is None:
-        return None
 
-    return await _relations_from_matches(
-        session, player_id, games.where(~tournament), "partner", lifetime=True
-    )
+
+async def has_ranked_tournament_games(session: AsyncSession, player_id: int) -> bool:
+    tournament = tournament_for_session(Match.session_id).exists()
+    return await session.scalar(_ranked_games(player_id).where(tournament).limit(1)) is not None
 
 
 async def _opponents_from_aggregates(
@@ -432,6 +440,19 @@ async def _opponents_from_aggregates(
         )
         for row in result.all()
     ]
+
+
+async def has_opponent_aggregate(
+    session: AsyncSession, player_id: int, opponent_id: int, league_id: int | None
+) -> bool:
+    """Check whether My Stats already identifies this active opponent to the viewer."""
+    stats = OpponentStats if league_id is None else OpponentStatsLeague
+    query = select(stats.opponent_id).where(
+        stats.player_id == player_id, stats.opponent_id == opponent_id, stats.games > 0
+    )
+    if league_id is not None:
+        query = query.where(OpponentStatsLeague.league_id == league_id)
+    return await session.scalar(query.limit(1)) is not None
 
 
 async def _elo_timeline_full(
