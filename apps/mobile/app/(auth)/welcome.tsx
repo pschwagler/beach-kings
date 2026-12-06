@@ -47,16 +47,17 @@ const FEATURES: readonly FeatureRow[] = [
     description: 'Find beach volleyball courts across the country.',
     Icon: MapPinIcon,
   },
-  {
-    title: 'Tournaments',
-    description: 'Create and manage tournaments with friends.',
-    Icon: AwardIcon,
-  },
 ];
 
+const FIXED_PARTNER_FEATURE: FeatureRow = {
+  title: 'Fixed-partner tournaments',
+  description: 'Stay with your teammate through pools and playoffs.',
+  Icon: AwardIcon,
+};
+
 export default function WelcomeScreen(): React.ReactNode {
-  const tournaments = useFeatureFlag('kob_tournaments');
-  const visibleFeatures = FEATURES.filter((feature) => feature.title !== 'Tournaments' || tournaments.enabled);
+  const tournaments = useFeatureFlag('tournaments');
+  const visibleFeatures = tournaments.enabled ? [...FEATURES, FIXED_PARTNER_FEATURE] : FEATURES;
   const router = useRouter();
   const palette = usePaletteColors();
 

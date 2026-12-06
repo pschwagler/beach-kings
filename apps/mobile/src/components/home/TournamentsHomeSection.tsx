@@ -30,7 +30,7 @@ export default function TournamentsHomeSection({ events, onViewAll, onCreate, on
           className="min-h-[68px] justify-center rounded-xl border border-divider bg-surface px-4 active:opacity-70"
         >
           <AppText className="text-[15px] font-semibold text-default">Run a tournament</AppText>
-          <AppText className="mt-1 text-[12px] text-muted">Choose Fixed Partners or KOB and organize the day.</AppText>
+          <AppText className="mt-1 text-[12px] text-muted">Set up a fixed-partner tournament.</AppText>
         </Pressable>
       ) : active.map((event) => (
         <Pressable

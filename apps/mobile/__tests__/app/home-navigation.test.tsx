@@ -266,7 +266,8 @@ describe('HomeScreen navigation', () => {
     fireEvent.press(screen.getByTestId('view-all-Tournaments'));
     expect(mockPush).toHaveBeenCalledWith('/(stack)/tournaments');
     fireEvent.press(screen.getByTestId('home-create-tournament'));
-    expect(mockPush).toHaveBeenCalledWith('/(stack)/tournaments/new');
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/tournament/create');
+    expect(screen.queryByText(/\bKOB\b/)).toBeNull();
   });
 
   it('hides tournament navigation and does not fetch tournaments when the flag is off', () => {

@@ -8,6 +8,7 @@ export async function generateMetadata({ params }: { params: Promise<{ code: str
   return {
     title: `Tournament ${code} | Beach League`,
     description: "Live King/Queen of the Beach tournament",
+    robots: { index: false, follow: false },
   };
 }
 

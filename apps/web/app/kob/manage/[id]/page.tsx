@@ -6,6 +6,7 @@ import RouteLoadingShell from "../../../../src/components/ui/RouteLoadingShell";
 export const metadata = {
   title: "Setup Tournament | Beach League",
   description: "Set up your King/Queen of the Beach tournament",
+  robots: { index: false, follow: false },
 };
 
 export default async function KobManagePage({ params }: { params: Promise<{ id: string }> }) {

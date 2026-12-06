@@ -13,8 +13,8 @@ jest.mock('@/lib/externalUrls', () => ({
 }));
 
 const mockPush = jest.fn();
-const mockTournamentFlag = jest.fn(() => ({ enabled: true, isLoading: false }));
-jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: () => mockTournamentFlag() }));
+const mockTournamentFlag = jest.fn((_key: string) => ({ enabled: true, isLoading: false }));
+jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: (key: string) => mockTournamentFlag(key) }));
 
 jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush }),
@@ -29,20 +29,21 @@ import { PUBLIC_URLS } from '@/lib/publicUrls';
 
 describe('WelcomeScreen', () => {
   beforeEach(() => {
-  mockTournamentFlag.mockReturnValue({ enabled: true, isLoading: false });
+    mockTournamentFlag.mockReturnValue({ enabled: true, isLoading: false });
     mockPush.mockClear();
     mockOpenPublicWebUrl.mockClear();
   });
 
-  it('hides tournament promotion while its feature flag is off', () => {
-    mockTournamentFlag.mockReturnValue({ enabled: false, isLoading: false });
+  it('hides tournament promotion when only the KOB flags are enabled', () => {
+    mockTournamentFlag.mockImplementation((key) => ({ enabled: key.startsWith('kob_'), isLoading: false }));
     const { queryByText, getByText } = render(<WelcomeScreen />);
-    expect(queryByText('Tournaments')).toBeNull();
+    expect(queryByText(/tournaments/i)).toBeNull();
     expect(getByText('Track your games')).toBeTruthy();
   });
 
-  it('shows tournament promotion when its feature flag is on', () => {
-    expect(render(<WelcomeScreen />).getByText('Tournaments')).toBeTruthy();
+  it('shows fixed-partner tournaments when they are available', () => {
+    mockTournamentFlag.mockImplementation((key) => ({ enabled: key === 'tournaments', isLoading: false }));
+    expect(render(<WelcomeScreen />).getByText('Fixed-partner tournaments')).toBeTruthy();
   });
 
   it('renders the accessible brand lockup', () => {

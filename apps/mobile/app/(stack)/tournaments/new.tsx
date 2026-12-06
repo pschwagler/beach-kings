@@ -1,10 +1,6 @@
-import React from "react";
-import TournamentFeatureGate from "@/components/screens/Tournaments/TournamentFeatureGate";
-import TournamentHubScreen from "@/components/screens/Tournaments/TournamentHubScreen";
+import { Redirect } from 'expo-router';
+import { routes } from '@/lib/navigation';
+
 export default function NewTournamentRoute() {
-  return (
-    <TournamentFeatureGate>
-      <TournamentHubScreen />
-    </TournamentFeatureGate>
-  );
+  return <Redirect href={routes.createTournament()} />;
 }
