@@ -93,7 +93,7 @@ describe('iOS release preflight', () => {
           bundleIdentifier: 'com.beachleague.app',
           deviceFamily: 'iPhone',
           privacyCollectedDataTypeCount: 13,
-          version: '1.2.0 (1)',
+          version: '1.3.0 (1)',
           webOrigin: 'https://beachleaguevb.com',
         }),
       );
