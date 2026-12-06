@@ -31,7 +31,7 @@ import {
 } from "react-native-safe-area-context";
 import { useNavigation, useRouter } from "expo-router";
 
-import { XIcon } from "@/components/ui/icons";
+import { EllipsisIcon, XIcon } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui";
 import { routes } from "@/lib/navigation";
 import { formatGameScore, formatPlayerShort } from "@/lib/formatters";
@@ -139,7 +139,7 @@ function ModalNav({
           hitSlop={8}
           className="w-9 h-9 items-center justify-center"
         >
-          <AppText className="text-[20px] text-default">···</AppText>
+          <EllipsisIcon size={22} color={palette.textDefault} />
         </Pressable>
       ) : (
         // Placeholder to balance the X button
@@ -681,6 +681,9 @@ export default function ScoreGameScreen({
   const navSubtitle = buildNavSubtitle(gameNumber, sessionLabel, leagueId);
   const stackSearchTeams = isBuilding && searchFocused && (width <= 375 || fontScale > 1.2);
   const scrollBoardWithRoster = isBuilding && (usesAccessibilityLayout || stackSearchTeams);
+  // The save action is disabled while picking players. Free those lines for
+  // the focused roster when the keyboard already reduces the viewport.
+  const showSaveActions = isEditMode || !scrollBoardWithRoster || !searchFocused;
 
   const scoreBoard = (
     <ScoreBoard
@@ -764,17 +767,19 @@ export default function ScoreGameScreen({
           </ScrollView>
         )}
 
-        <ScoreSaveActions
-          canSubmit={canSubmit}
-          isSaving={isSaving}
-          saveButtonLabel={saveButtonLabel}
-          onSave={handleSave}
-          onSaveAndAddAnother={!isBuilding && !isEditMode ? handleSaveAndAddAnother : undefined}
-          scoreWarning={scoreWarning}
-          scoreWarningKind={scoreWarningKind}
-          onDelete={isEditMode ? handleDeletePress : undefined}
-          isDeleting={isDeleting}
-        />
+        {showSaveActions && (
+          <ScoreSaveActions
+            canSubmit={canSubmit}
+            isSaving={isSaving}
+            saveButtonLabel={saveButtonLabel}
+            onSave={handleSave}
+            onSaveAndAddAnother={!isBuilding && !isEditMode ? handleSaveAndAddAnother : undefined}
+            scoreWarning={scoreWarning}
+            scoreWarningKind={scoreWarningKind}
+            onDelete={isEditMode ? handleDeletePress : undefined}
+            isDeleting={isDeleting}
+          />
+        )}
       </>
     );
     content = usesAccessibilityLayout && !isBuilding ? (

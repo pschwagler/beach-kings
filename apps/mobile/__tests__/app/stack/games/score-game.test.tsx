@@ -184,6 +184,7 @@ jest.mock('@/components/ui/icons', () => {
     ChevronLeftIcon: makeIcon('ChevronLeftIcon'),
     ArrowLeftIcon: makeIcon('ArrowLeftIcon'),
     XIcon: makeIcon('XIcon'),
+    EllipsisIcon: makeIcon('EllipsisIcon'),
     SearchIcon: makeIcon('SearchIcon'),
     PlusIcon: makeIcon('PlusIcon'),
     CheckIcon: makeIcon('CheckIcon'),
@@ -353,6 +354,7 @@ describe('ScoreGameScreen — scoreboard', () => {
     fireEvent(search, 'focus');
     expect(screen.getByTestId('compact-team-summaries')).toHaveProp('className', 'flex-col');
     expect(screen.getByTestId('roster-results')).toHaveProp('keyboardDismissMode', 'none');
+    expect(screen.queryByTestId('save-game-btn')).toBeNull();
 
     fireEvent.press(screen.getByTestId('compact-slot-team2-0'));
     fireEvent.press(screen.getByTestId('roster-chip-10'));
@@ -360,6 +362,9 @@ describe('ScoreGameScreen — scoreboard', () => {
     expect(screen.queryByTestId('roster-chip-10')).toBeNull();
     fireEvent.press(seatedPlayer);
     expect(seatedPlayer).toHaveAccessibilityState({ selected: true });
+
+    fireEvent(search, 'blur');
+    expect(screen.getByTestId('save-game-btn')).toBeDisabled();
   });
 
   it('keeps the complete roster-to-score task scrollable and actionable with accessibility text', async () => {
