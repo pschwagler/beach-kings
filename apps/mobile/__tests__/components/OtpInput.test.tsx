@@ -161,16 +161,97 @@ describe('OtpInput', () => {
       expect(onChange).toHaveBeenCalledWith('123456');
     });
 
-    it('handles backspace on an empty cell by calling onChange to clear previous', () => {
+    it('paste: strips non-digit characters from pasted text', () => {
       const onChange = jest.fn();
-      // value="12" → cell 3 is empty; backspace on cell 3 clears position 1.
+      render(<OtpInput length={6} value="" onChange={onChange} />);
+
+      fireEvent.changeText(screen.getByLabelText('OTP digit 1'), '12-34-56');
+
+      expect(onChange).toHaveBeenCalledWith('123456');
+    });
+
+    it('paste: truncates pasted text to the cell length', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={4} value="" onChange={onChange} />);
+
+      fireEvent.changeText(screen.getByLabelText('OTP digit 1'), '987654');
+
+      expect(onChange).toHaveBeenCalledWith('9876');
+    });
+
+    it('paste: pasting on a middle cell still fills from pasted string', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={6} value="12" onChange={onChange} />);
+
+      fireEvent.changeText(screen.getByLabelText('OTP digit 3'), '345678');
+
+      expect(onChange).toHaveBeenCalledWith('345678');
+    });
+
+    it('updates the complete value when the last digit is typed', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={4} value="123" onChange={onChange} />);
+
+      fireEvent.changeText(screen.getByLabelText('OTP digit 4'), '4');
+
+      expect(onChange).toHaveBeenCalledWith('1234');
+    });
+
+    it('strips a non-digit typed into a cell', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={6} value="" onChange={onChange} />);
+
+      fireEvent.changeText(screen.getByLabelText('OTP digit 1'), 'a');
+
+      // digit becomes '' — onChange is called with empty string for that position
+      expect(onChange).toHaveBeenCalledWith('');
+    });
+
+    it('backspace on non-empty cell does not navigate back', () => {
+      const onChange = jest.fn();
+      // cell[1] has value '2', so pressing backspace should not trigger navigation
+      render(<OtpInput length={6} value="12" onChange={onChange} />);
+
+      fireEvent(screen.getByLabelText('OTP digit 2'), 'keyPress', {
+        nativeEvent: { key: 'Backspace' },
+      });
+
+      // onChange is NOT called because the cell is non-empty (guard: !cells[index])
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('backspace on an empty cell clears the previous digit', () => {
+      const onChange = jest.fn();
       render(<OtpInput value="12" onChange={onChange} />);
-      fireEvent(
-        screen.getByLabelText('OTP digit 3'),
-        'keyPress',
-        { nativeEvent: { key: 'Backspace' } },
-      );
-      expect(onChange).toHaveBeenCalled();
+
+      fireEvent(screen.getByLabelText('OTP digit 3'), 'keyPress', {
+        nativeEvent: { key: 'Backspace' },
+      });
+
+      expect(onChange).toHaveBeenCalledWith('1');
+    });
+
+    it('backspace on empty first cell (index 0) does nothing', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={6} value="" onChange={onChange} />);
+
+      fireEvent(screen.getByLabelText('OTP digit 1'), 'keyPress', {
+        nativeEvent: { key: 'Backspace' },
+      });
+
+      // index === 0, guard `index > 0` prevents onChange
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    it('non-backspace key press does nothing', () => {
+      const onChange = jest.fn();
+      render(<OtpInput length={6} value="" onChange={onChange} />);
+
+      fireEvent(screen.getByLabelText('OTP digit 2'), 'keyPress', {
+        nativeEvent: { key: 'Delete' },
+      });
+
+      expect(onChange).not.toHaveBeenCalled();
     });
   });
 });

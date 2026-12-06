@@ -9,18 +9,15 @@ Rename players.default_location_id to location_id.
 Update all foreign key references in players, leagues, and courts tables to use String type.
 """
 
-from typing import Sequence, Union
-
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy import text
 
-
 # revision identifiers, used by Alembic.
-revision: str = "005"
-down_revision: Union[str, None] = "004"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision = "005"
+down_revision = "004"
+branch_labels = None
+depends_on = None
 
 
 def _column_exists(table: str, column: str) -> bool:
@@ -74,10 +71,8 @@ def _get_fks_referencing_table(referenced_table: str) -> list:
 
 
 def upgrade() -> None:
-    # Migration 001 uses Base.metadata.create_all(), which creates tables
-    # from the *current* model definitions. If the models already have
-    # location_id (String) instead of default_location_id (Integer),
-    # then this migration's column renames are already done. Skip them.
+    # Earlier bootstraps created tables from live models, which may already
+    # have location_id (String) rather than default_location_id (Integer).
     needs_player_rename = _column_exists("players", "default_location_id")
     # If locations still has an integer "id" alongside "location_id", we need the PK swap.
     needs_pk_swap = _column_exists("locations", "location_id") and _column_exists(
@@ -85,8 +80,7 @@ def upgrade() -> None:
     )
 
     if not needs_player_rename and not needs_pk_swap:
-        # Schema is already in the final state (created by create_all from current models).
-        # Nothing to do — all columns and PKs are already correct.
+        # The location keys already have the new format.
         return
 
     # Step 1: Ensure all locations have a location_id (hub_id from CSV)
@@ -238,6 +232,34 @@ def upgrade() -> None:
         WHERE id LIKE 'temp_%'
     """)
     )
+
+    # Dropping the old columns also dropped their foreign keys before Step 6
+    # could record them. Recreate these keys after the temporary IDs are gone.
+    conn = op.get_bind()
+    for table, was_remapped in (
+        ("players", needs_player_rename),
+        ("leagues", needs_pk_swap),
+        ("courts", needs_pk_swap),
+    ):
+        if not was_remapped:
+            continue
+        constraint = f"fk_{table}_location_id"
+        op.create_foreign_key(
+            constraint, table, "locations", ["location_id"], ["id"], postgresql_not_valid=True
+        )
+        # Legacy rows can still reference a deleted temporary ID. Preserve
+        # those rows while requiring valid locations for new references.
+        has_orphans = conn.scalar(
+            text(f"""
+            SELECT EXISTS (
+                SELECT 1 FROM {table} AS located
+                LEFT JOIN locations ON locations.id = located.location_id
+                WHERE located.location_id IS NOT NULL AND locations.id IS NULL
+            )
+            """)
+        )
+        if not has_orphans:
+            op.execute(f"ALTER TABLE {table} VALIDATE CONSTRAINT {constraint}")
 
 
 def downgrade() -> None:

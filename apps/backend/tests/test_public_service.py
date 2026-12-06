@@ -6,7 +6,6 @@ import datetime
 
 import pytest
 import pytest_asyncio
-import bcrypt
 from backend.database.models import (
     Court,
     League,
@@ -31,13 +30,12 @@ from backend.services import user_service
 
 
 @pytest_asyncio.fixture
-async def test_user(db_session):
+async def test_user(db_session, fixture_password_hash):
     """Create a test user."""
-    password_hash = bcrypt.hashpw("test_password".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15559990001",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="public_test@example.com",
     )
     return {"id": user_id}
@@ -1465,7 +1463,7 @@ async def test_get_public_location_no_region(db_session):
 
 
 @pytest_asyncio.fixture
-async def league_with_private_and_public_player(db_session):
+async def league_with_private_and_public_player(db_session, fixture_password_hash):
     """
     A public league whose season standings contain one private and one public player.
 
@@ -1484,14 +1482,11 @@ async def league_with_private_and_public_player(db_session):
     """
     import uuid
     import datetime as _dt
-    import bcrypt
 
     # Unique IDs so this fixture never conflicts with test_region / test_location
     uid_suffix = uuid.uuid4().hex[:8]
     region_id = f"fixc_region_{uid_suffix}"
     location_id = f"fixc_loc_{uid_suffix}"
-    ph = bcrypt.hashpw(b"pw", bcrypt.gensalt()).decode()
-
     # Batch all schema objects into as few commits as possible.
     # Region + Location first (location has FK to region).
     region = Region(id=region_id, name=f"Fix-C Region {uid_suffix}")
@@ -1513,14 +1508,14 @@ async def league_with_private_and_public_player(db_session):
     # session.commit() that user_service.create_user() performs.
     pub_user = User(
         phone_number=f"+1555{uid_suffix[:7]}1",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email=f"standings_public_{uid_suffix}@example.com",
         is_verified=True,
         profile_is_private=False,
     )
     priv_user = User(
         phone_number=f"+1555{uid_suffix[:7]}2",
-        password_hash=ph,
+        password_hash=fixture_password_hash,
         email=f"standings_private_{uid_suffix}@example.com",
         is_verified=True,
         profile_is_private=True,

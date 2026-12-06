@@ -14,7 +14,6 @@ import pytest
 import pytest_asyncio
 from datetime import date, timedelta
 
-import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models import Player, Season
@@ -41,13 +40,12 @@ PAST_END = TODAY - timedelta(days=10)  # ended 10 days ago
 
 
 @pytest_asyncio.fixture
-async def user(db_session: AsyncSession):
+async def user(db_session: AsyncSession, fixture_password_hash):
     """A minimal user record."""
-    password_hash = bcrypt.hashpw(b"test1234", bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15550001111",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="season_sel@example.com",
     )
     return {"id": user_id}
@@ -247,6 +245,8 @@ async def test_get_user_leagues_shows_ended_season_as_inactive(
     assert cs["id"] == ended_season.id
     assert cs["name"] == "Ended Season"
     assert cs["is_active"] is False
+    assert leagues[0]["games_played"] == 0
+    assert leagues[0]["standings"] == []
 
 
 # ===========================================================================

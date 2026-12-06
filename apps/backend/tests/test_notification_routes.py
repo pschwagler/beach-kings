@@ -7,6 +7,7 @@ import json
 from time import time
 
 import pytest
+from fastapi import WebSocketDisconnect
 from fastapi.testclient import TestClient
 from backend.api.main import app
 from backend.services import auth_service, user_service, notification_service
@@ -323,30 +324,20 @@ async def test_mark_all_as_read_server_error(monkeypatch):
 class TestWebSocketNotifications:
     """Tests for the WebSocket notification endpoint at /api/ws/notifications."""
 
-    def test_websocket_closes_without_token(self, monkeypatch):
-        """WebSocket without a token query param should close immediately."""
-        client = TestClient(app)
+    @pytest.mark.parametrize(
+        ("auth_message", "reason"),
+        [
+            ({"type": "auth"}, "Missing authentication token"),
+            ({"type": "auth", "token": "not-a-jwt"}, "Invalid authentication token"),
+        ],
+    )
+    def test_websocket_closes_on_invalid_auth(self, client, auth_message, reason):
         with client.websocket_connect("/api/ws/notifications") as ws:
-            # Server should close with policy violation code
-            try:
+            ws.send_json(auth_message)
+            with pytest.raises(WebSocketDisconnect) as disconnected:
                 ws.receive_text()
-            except Exception:
-                pass  # normal — connection was closed by the server
-
-    def test_websocket_closes_with_invalid_token(self, monkeypatch):
-        """WebSocket with an invalid token is closed after auth failure."""
-
-        def fake_verify_token(token: str):
-            return None  # invalid token
-
-        monkeypatch.setattr(auth_service, "verify_token", fake_verify_token, raising=True)
-
-        client = TestClient(app)
-        with client.websocket_connect("/api/ws/notifications?token=bad_token") as ws:
-            try:
-                ws.receive_text()
-            except Exception:
-                pass  # server closed the connection
+            assert disconnected.value.code == 1008
+            assert disconnected.value.reason == reason
 
     def test_websocket_accepts_valid_token(self, monkeypatch):
         """WebSocket with a valid token is accepted and responds to ping."""

@@ -95,14 +95,16 @@ Each epic is self-contained and can be worked on independently. Epics are ordere
 | 2 | Find Leagues page renders | Seed leagues | Navigate to `/find-leagues` | League cards visible, filters available |
 | 3 | Find Players page renders | Seed players | Navigate to `/find-players` | Player cards visible, filters available |
 
-### Spec: `public/static-pages.spec.js`
+### Spec: `navigation/route-contract.spec.js`
 
 | # | Test | Setup | Steps | Assertions |
 |---|------|-------|-------|------------|
-| 1 | Privacy policy renders | None | Navigate to `/privacy-policy` | Content visible, Navbar present |
-| 2 | Terms of service renders | None | Navigate to `/terms-of-service` | Content visible, Navbar present |
-| 3 | Contribute page renders | None | Navigate to `/contribute` | Content visible, Navbar present |
-| 4 | Location directory renders | None | Navigate to `/beach-volleyball` | Page loads, location cards visible |
+| 1 | Privacy policy renders | None | Navigate to `/privacy-policy` | Navbar, update date, and data collection section visible |
+| 2 | Terms of service renders | None | Navigate to `/terms-of-service` | Navbar, update date, and acceptance section visible |
+| 3 | Contribute page renders | None | Navigate to `/contribute` | Navbar, contribution details, and safe external link visible |
+| 4 | Location directory renders | None | Navigate to `/beach-volleyball` | Navbar, directory heading, and signed-out actions visible |
+| 5 | Community guidelines render | None | Navigate to `/community-guidelines` | Navbar and support link visible |
+| 6 | Support page renders | None | Navigate to `/support` | Navbar and support email link visible |
 
 ---
 

@@ -12,7 +12,13 @@ BACKEND_ROOT = Path(__file__).parents[1]
 
 
 def test_orm_models_are_registered_from_domain_package():
-    assert len(Base.metadata.tables) == 82
+    exported_models = (getattr(models, name) for name in models.__all__)
+    exported_tables = {
+        model.__table__.key
+        for model in exported_models
+        if isinstance(model, type) and issubclass(model, Base)
+    }
+    assert set(Base.metadata.tables) == exported_tables
     assert models.LeaguePicture.__tablename__ == "league_pictures"
     assert models.FeatureFlag.__tablename__ == "feature_flags"
     assert models.FeatureFlagChange.__tablename__ == "feature_flag_changes"

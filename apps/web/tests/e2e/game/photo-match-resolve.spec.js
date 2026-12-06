@@ -273,7 +273,6 @@ test.describe('Photo Match — Unrecognized Player Resolution', () => {
     const searchInput = page.locator('.player-search-modal__input');
     await searchInput.clear();
     await searchInput.fill('Jonathan Doe');
-    await page.waitForTimeout(500); // debounce
 
     // Open PlaceholderCreateModal
     await page.locator('.player-search-modal__add-new').click();
@@ -347,7 +346,6 @@ test.describe('Photo Match — Unrecognized Player Resolution', () => {
     const searchInput = page.locator('.player-search-modal__input');
     await searchInput.clear();
     await searchInput.fill(`E2E Placeholder ${Date.now()}`);
-    await page.waitForTimeout(500); // debounce
 
     await page.locator('.player-search-modal__add-new').click();
     await page.waitForSelector('.placeholder-create-modal', { state: 'visible', timeout: 5000 });
@@ -388,7 +386,6 @@ test.describe('Photo Match — Unrecognized Player Resolution', () => {
     const searchInput = page.locator('.player-search-modal__input');
     await searchInput.clear();
     await searchInput.fill(`E2E Confirm Test ${Date.now()}`);
-    await page.waitForTimeout(500);
     await page.locator('.player-search-modal__add-new').click();
     await page.waitForSelector('.placeholder-create-modal', { state: 'visible', timeout: 5000 });
     await page.locator('.placeholder-create-modal__create-btn').click();

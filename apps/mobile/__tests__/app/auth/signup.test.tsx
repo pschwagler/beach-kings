@@ -192,13 +192,13 @@ describe('SignupScreen', () => {
     },
   );
 
-  it('calls signup with correct params and navigates to verify', async () => {
+  it('submits trimmed names and email, then navigates to verify', async () => {
     mockSignup.mockResolvedValueOnce(undefined);
     const result = render(<SignupScreen />);
 
-    fireEvent.changeText(result.getByPlaceholderText('First Name'), 'John');
-    fireEvent.changeText(result.getByPlaceholderText('Last Name'), 'Doe');
-    fireEvent.changeText(result.getByPlaceholderText('Email'), 'john@example.com');
+    fireEvent.changeText(result.getByPlaceholderText('First Name'), ' John ');
+    fireEvent.changeText(result.getByPlaceholderText('Last Name'), ' Doe ');
+    fireEvent.changeText(result.getByPlaceholderText('Email'), ' john@example.com ');
     fireEvent.changeText(result.getByPlaceholderText('Password'), 'StrongPass1!');
     fireEvent.press(getCreateButton(result));
 
@@ -234,6 +234,17 @@ describe('SignupScreen', () => {
     expect(mockSignup).not.toHaveBeenCalled();
   });
 
+  it('requires an email and password even when both names are filled in', async () => {
+    const result = render(<SignupScreen />);
+    fireEvent.changeText(result.getByPlaceholderText('First Name'), 'John');
+    fireEvent.changeText(result.getByPlaceholderText('Last Name'), 'Doe');
+    fireEvent.press(getCreateButton(result));
+
+    expect(await result.findByText('Email is required.')).toBeTruthy();
+    expect(result.getByText('Password must be at least 8 characters.')).toBeTruthy();
+    expect(mockSignup).not.toHaveBeenCalled();
+  });
+
   it('shows alert on signup failure', async () => {
     mockSignup.mockRejectedValueOnce(new Error('fail'));
     const result = render(<SignupScreen />);
@@ -247,7 +258,7 @@ describe('SignupScreen', () => {
     await waitFor(() => {
       expect(Alert.alert).toHaveBeenCalledWith(
         'Signup Failed',
-        expect.any(String),
+        'Could not start signup. Please try again.',
       );
     });
   });
@@ -255,6 +266,7 @@ describe('SignupScreen', () => {
   it('renders "Sign In" link for existing users', () => {
     const { getByText } = render(<SignupScreen />);
     expect(getByText('Sign In')).toBeTruthy();
+    expect(getByText('Already have an account?')).toBeTruthy();
   });
 
   it('calls hapticError on signup failure', async () => {

@@ -9,7 +9,6 @@ another player's request.
 import pytest
 import pytest_asyncio
 
-import bcrypt
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from backend.database.models import League, LeagueRequest, Player
@@ -17,13 +16,12 @@ from backend.services import data_service, user_service
 
 
 @pytest_asyncio.fixture
-async def visitor(db_session: AsyncSession):
+async def visitor(db_session: AsyncSession, fixture_password_hash):
     """A user + player who is NOT a member of the league under test."""
-    password_hash = bcrypt.hashpw(b"test1234", bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15550002222",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="pending_visitor@example.com",
     )
     p = Player(full_name="Pending Visitor", user_id=user_id)

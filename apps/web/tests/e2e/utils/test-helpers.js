@@ -117,6 +117,16 @@ export async function waitFor(condition, timeout = 5000, interval = 100) {
   throw new Error(`Condition not met within ${timeout}ms`);
 }
 
+/** Wait for an element's entrance animation to finish. */
+export async function waitForAnimation(page, selector) {
+  await page.waitForFunction((sel) => {
+    const element = document.querySelector(sel);
+    return element?.getAnimations().every(
+      animation => !animation.pending && animation.playState !== 'running',
+    );
+  }, selector, { timeout: 5000 });
+}
+
 /**
  * Clear browser storage (localStorage, sessionStorage, cookies) for test isolation
  * Call this in beforeEach to ensure each test starts with a clean state
@@ -231,12 +241,7 @@ export async function createTestLeague(token, leagueData = {}) {
   };
   
   const response = await api.post('/api/leagues', defaultLeagueData);
-  const league = response.data;
-  
-  // Wait a moment for the backend to process the league creation and add the creator as admin
-  await new Promise(resolve => setTimeout(resolve, 500));
-  
-  return league;
+  return response.data;
 }
 
 /**

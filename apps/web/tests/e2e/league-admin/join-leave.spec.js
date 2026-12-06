@@ -131,9 +131,10 @@ test.describe('Join & Leave League', () => {
       // Click Request to Join
       await requestBtn.click();
 
-      // Should show success state (toast or button state change)
-      // Wait a moment and verify the button is no longer actionable
-      await page.waitForTimeout(2000);
+      await expect(page.getByText(
+        `Join request submitted for ${league.name}. League admins will be notified.`,
+        { exact: true },
+      )).toBeVisible();
     } finally {
       await context.close();
     }
@@ -167,8 +168,6 @@ test.describe('Join & Leave League', () => {
       const acceptBtn = adminPage.getByRole('button', { name: 'Accept Invite' }).first();
       await expect(acceptBtn).toBeVisible();
       await acceptBtn.click();
-
-      await adminPage.waitForTimeout(1500);
 
       await expect(joinRequestsSection).toContainText('No pending join requests', { timeout: 5000 });
     } finally {
@@ -207,7 +206,6 @@ test.describe('Join & Leave League', () => {
       await expect(modal).toContainText('Decline join request?');
       await modal.getByRole('button', { name: 'Decline' }).click();
 
-      await adminPage.waitForTimeout(1500);
       await expect(joinRequestsSection).toContainText('No pending join requests', { timeout: 5000 });
     } finally {
       await adminContext.close();
