@@ -82,7 +82,12 @@ jobs:
       - name: Validate committed catalog (no database)
         run: PYTHONPATH=apps python -m backend.scripts.sync_catalog --validate-only
 
-  test-backend:
+  test-backend-shard:
+    name: Backend tests (shard ${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -145,14 +150,14 @@ jobs:
           BACKEND_CI_REPORT_TOKEN: ${{ github.token }}
         run: |
           python -m unittest discover -s .github/ci -p 'test_*.py'
-          python .github/ci/run_backend_tests.py
+          python .github/ci/run_backend_tests.py --shard ${{ matrix.shard }}
 
       - name: Upload backend diagnostics
         timeout-minutes: 1
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: backend-diagnostics
+          name: backend-diagnostics-shard-${{ matrix.shard }}
           path: |
             backend-ci.log
             backend-ci-progress.json
@@ -162,7 +167,51 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+      - name: Upload shard coverage data
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage-data-${{ matrix.shard }}
+          path: .coverage
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  test-backend:
+    needs: test-backend-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require both backend shards to pass
+        env:
+          SHARD_RESULT: ${{ needs.test-backend-shard.result }}
+        run: test "$SHARD_RESULT" = success
+
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+          cache: pip
+          cache-dependency-path: requirements-coverage.txt
+
+      - name: Download shard coverage data
+        uses: actions/download-artifact@v4
+        with:
+          pattern: backend-coverage-data-*
+          path: coverage-input
+
+      - name: Combine coverage and enforce 82%
+        run: |
+          python -m pip install -r requirements-coverage.txt
+          python -m coverage combine coverage-input/backend-coverage-data-{1,2}/.coverage
+          python -m coverage xml -o apps/backend/coverage.xml
+          python -m coverage report --fail-under=82
+
       - name: Upload coverage report
+        if: ${{ !cancelled() && needs.test-backend-shard.result == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: backend-coverage
@@ -196,8 +245,12 @@ jobs:
       - name: Run frontend unit tests
         run: cd apps/web && npm run test:unit:coverage
 
+      - name: Verify the default Next.js build
+        if: github.event_name != 'push'
+        run: npm run build --workspace @beach-kings/web
+
   mobile-quality:
-    # Mobile release checks run on PRs and manual CI runs.
+    # Mobile checks run on PRs and manual CI runs.
     if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -222,6 +275,23 @@ jobs:
 
       - name: Test mobile app
         run: npm test --workspace @beach-kings/mobile -- --runInBand
+
+  mobile-release:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.23.5"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
 
       - name: Verify Expo dependency health
         run: npx expo-doctor apps/mobile
@@ -252,18 +322,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22.23.5"
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Build frontend
-        run: npm run build --workspace @beach-kings/web
 
       - name: Build frontend production image
         run: |

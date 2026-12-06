@@ -1,7 +1,17 @@
 # Backend CI diagnostics
 
-The backend job still runs the complete pytest suite and enforces 82% coverage.
-Its test runner adds visibility without changing the check's result:
+Backend CI splits the complete pytest suite across two jobs with separate
+PostgreSQL and Redis services. The `test-backend` job combines their coverage
+data and enforces the 82% threshold.
+
+Pytest assigns whole modules to shards using `backend_timings.json`. The weights
+are total module seconds from [this CI run](https://github.com/pschwagler/beach-kings/actions/runs/47609569226).
+To refresh the weights, sum JUnit testcase times by module across both diagnostic
+artifacts. Newly added modules participate with a one-second default weight.
+Assignment is deterministic and each shard retains the original order for its
+selected tests.
+
+Each runner adds visibility without changing its check's result:
 
 - A heartbeat every 30 seconds reports the active test and its setup/call/teardown
   phase, last completed test, counts, elapsed time, process RSS, and host available
@@ -20,7 +30,7 @@ Its test runner adds visibility without changing the check's result:
   24-minute step limit leaves time for artifact upload before the 30-minute job
   limit. A child holding stdout open cannot keep the wrapper alive.
 
-The `backend-diagnostics` artifact includes the console log, latest progress JSON,
+Each `backend-diagnostics-shard-*` artifact includes the console log, latest progress JSON,
 resource history, final summary, and JUnit report. Verbose pytest output is
 written directly to the diagnostic file rather than streamed through the Actions
 runner log pipe; the console receives only progress heartbeats. The job summary includes the

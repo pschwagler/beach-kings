@@ -185,15 +185,8 @@ def terminate_group(process, grace):
         return
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--deadline-seconds", type=float, default=22 * 60)
-    parser.add_argument("--heartbeat-seconds", type=float, default=30)
-    parser.add_argument("--grace-seconds", type=float, default=5)
-    parser.add_argument("command", nargs=argparse.REMAINDER)
-    args = parser.parse_args(argv)
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    command = command or [
+def pytest_command(shard):
+    command = [
         sys.executable,
         "-u",
         "-m",
@@ -206,13 +199,37 @@ def main(argv=None):
         "-o",
         "faulthandler_timeout=60",
         "--cov=backend",
-        "--cov-report=xml:apps/backend/coverage.xml",
-        "--cov-report=term",
-        "--cov-fail-under=82",
         "--junitxml=backend-ci-junit.xml",
         "-p",
         "ci.backend_progress",
     ]
+    if shard is not None:
+        command.extend(
+            ["--cov-report=", "-p", "ci.backend_shards", "--backend-ci-shard", str(shard)]
+        )
+    else:
+        command.extend(
+            [
+                "--cov-report=xml:apps/backend/coverage.xml",
+                "--cov-report=term",
+                "--cov-fail-under=82",
+            ]
+        )
+    return command
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--deadline-seconds", type=float, default=22 * 60)
+    parser.add_argument("--heartbeat-seconds", type=float, default=30)
+    parser.add_argument("--grace-seconds", type=float, default=5)
+    parser.add_argument("--shard", type=int, choices=(1, 2))
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if command and args.shard is not None:
+        parser.error("--shard requires the default pytest command")
+    command = command or pytest_command(args.shard)
     progress = Path("backend-ci-progress.json").resolve()
     progress.unlink(missing_ok=True)
     env = dict(os.environ)
