@@ -1,6 +1,6 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
+import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * FindPlayersBody — chrome-free content for the Social hub's Find Players tab.
  *
@@ -326,7 +326,7 @@ export default function FindPlayersBody({
         <>
           <PlayersSearchBar value={searchQuery} onChangeText={setSearchQuery} />
           {filterChips}
-          <><FindPlayersErrorState onRetry={onRetryPlayers} /><RefreshEmptyAction onRefresh={onRefreshPlayers} refreshScope={JSON.stringify([searchQuery, levelFilter, sameLeagueOnly, sharedFriendsOnly, metroFilterId, nearMeEnabled, radiusMiles])} /></>
+          <FindPlayersErrorState onRetry={onRetryPlayers} />
         </>
       );
     }
@@ -336,16 +336,20 @@ export default function FindPlayersBody({
         <>
           <PlayersSearchBar value={searchQuery} onChangeText={setSearchQuery} />
           {filterChips}
-          <RefreshEmptyAction onRefresh={onRefreshPlayers} refreshScope={JSON.stringify([searchQuery, levelFilter, sameLeagueOnly, sharedFriendsOnly, metroFilterId, nearMeEnabled, radiusMiles])} refreshLabel="players" />
-          <PlayersEmptyState
-            isSearching={
-              searchQuery.trim() !== ''
-              || levelFilter != null
-              || sameLeagueOnly
-              || sharedFriendsOnly
-              || hasLocationFilter
-            }
-          />
+          <RefreshScrollView testID="find-players-empty-scroll" contentContainerStyle={{ flexGrow: 1 }}
+            onRefresh={onRefreshPlayers}
+            refreshScope={JSON.stringify([searchQuery, levelFilter, sameLeagueOnly, sharedFriendsOnly, metroFilterId, nearMeEnabled, radiusMiles])}
+            refreshLabel="players">
+            <PlayersEmptyState
+              isSearching={
+                searchQuery.trim() !== ''
+                || levelFilter != null
+                || sameLeagueOnly
+                || sharedFriendsOnly
+                || hasLocationFilter
+              }
+            />
+          </RefreshScrollView>
         </>
       );
     }
@@ -362,6 +366,7 @@ export default function FindPlayersBody({
           renderItem={renderItem}
           contentContainerStyle={{ paddingBottom: 100 }}
           onRefresh={onRefreshPlayers}
+          refreshLabel="players"
           refreshScope={JSON.stringify([searchQuery, levelFilter, sameLeagueOnly, sharedFriendsOnly, metroFilterId, nearMeEnabled, radiusMiles])}
         />
       </>

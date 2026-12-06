@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, StyleSheet, View } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import { useReducedMotion } from '@/hooks/useReducedMotion';
@@ -10,13 +10,34 @@ export interface RefreshState {
   onRefresh: () => void;
 }
 
-export function RefreshAction({ state, label }: { state: RefreshState; label: string }) {
-  return <Pressable onPress={state.onRefresh} disabled={state.refreshing}
-    accessibilityRole="button" accessibilityLabel={`Refresh ${label}`}
-    accessibilityState={{ busy: state.refreshing, disabled: state.refreshing }}
-    className="min-h-11 px-lg justify-center items-center">
-    <AppText className="text-footnote font-medium text-brand-teal">{state.refreshing ? 'Refreshing…' : `Refresh ${label}`}</AppText>
-  </Pressable>;
+const styles = StyleSheet.create({
+  accessibilityTarget: { position: 'absolute', top: 0, right: 0, width: 44, height: 44 },
+});
+
+export function RefreshAccessibilityAction({ state, label }: { state: RefreshState; label: string }) {
+  const activate = () => {
+    if (!state.refreshing) state.onRefresh();
+  };
+
+  // Give assistive technology a focus target without grouping the scroll view's
+  // children or intercepting normal touches in the list.
+  return (
+    <Pressable
+      accessible
+      importantForAccessibility="yes"
+      pointerEvents="none"
+      style={styles.accessibilityTarget}
+      accessibilityRole="button"
+      accessibilityLabel={`Refresh ${label}`}
+      accessibilityState={{ busy: state.refreshing, disabled: state.refreshing }}
+      onPress={activate}
+      onAccessibilityTap={activate}
+      accessibilityActions={Platform.OS === 'android' ? [{ name: 'activate' }] : undefined}
+      onAccessibilityAction={event => {
+        if (event.nativeEvent.actionName === 'activate') activate();
+      }}
+    />
+  );
 }
 
 export function RefreshOverlay({ state, pull, testID = 'refresh-indicator' }: {

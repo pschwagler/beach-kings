@@ -555,7 +555,7 @@ describe('LeaguesScreen', () => {
 
   // ---- Pull-to-refresh -----------------------------------------------------
 
-  it('pull-to-refresh triggers API refetch', async () => {
+  it('accessible refresh triggers API refetch', async () => {
     let resolveRefresh!: (v: unknown[]) => void;
     const refreshPromise = new Promise<unknown[]>((res) => {
       resolveRefresh = res;
@@ -577,7 +577,7 @@ describe('LeaguesScreen', () => {
     });
 
     await act(async () => {
-      fireEvent.press(getByLabelText('Refresh content'));
+      fireEvent(getByLabelText('Refresh content'), 'accessibilityTap');
       await refreshPromise;
     });
 
