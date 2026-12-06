@@ -12,7 +12,7 @@ on:
         description: Number of backend test shards
         type: choice
         options: ['2', '4']
-        default: '2'
+        default: '4'
 
 defaults:
   run:
@@ -93,7 +93,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(inputs.backend_shards == '4' && '[1,2,3,4]' || '[1,2]') }}
+        shard: ${{ fromJSON(inputs.backend_shards == '2' && '[1,2]' || '[1,2,3,4]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -211,7 +211,7 @@ jobs:
 
       - name: Combine coverage and enforce 82%
         env:
-          SHARD_COUNT: ${{ inputs.backend_shards == '4' && '4' || '2' }}
+          SHARD_COUNT: ${{ inputs.backend_shards == '2' && '2' || '4' }}
         run: |
           coverage_files=()
           for ((shard = 1; shard <= SHARD_COUNT; shard++)); do

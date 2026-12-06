@@ -1,6 +1,6 @@
 # Backend CI diagnostics
 
-Backend CI splits the complete pytest suite across two jobs with separate
+Backend CI splits the complete pytest suite across four jobs with separate
 PostgreSQL and Redis services. The `test-backend` job combines their coverage
 data and enforces the 82% threshold. To compare two and four shards, dispatch
 the CI workflow twice on the same ref, choosing each shard count in turn. Use
