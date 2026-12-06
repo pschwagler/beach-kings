@@ -1,6 +1,6 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
+import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * CourtPhotosScreen — photo gallery for a court.
  *
@@ -65,7 +65,6 @@ interface PhotoGridProps {
   readonly photos: readonly CourtPhoto[];
   readonly photoSize: number;
   readonly onAddPhoto: () => void;
-  readonly refreshing: boolean;
   readonly onRefresh: () => void;
   readonly onReport: (photoId: number) => void;
 }
@@ -74,34 +73,39 @@ function PhotoGrid({
   photos,
   photoSize,
   onAddPhoto,
-  refreshing,
   onRefresh,
   onReport,
 }: PhotoGridProps): React.ReactNode {
   const palette = usePaletteColors();
   if (photos.length === 0) {
     return (
-      <View
-        testID="court-photos-empty"
-        className="flex-1 items-center justify-center py-16 px-8"
+      <RefreshScrollView
+        testID="court-photos-empty-scroll"
+        contentContainerStyle={{ flexGrow: 1 }}
+        onRefresh={onRefresh}
+        refreshLabel="photos"
       >
-        <RefreshEmptyAction onRefresh={onRefresh} refreshLabel="photos" />
-        <AppText className="text-[16px] font-semibold text-default mb-2 text-center">
-          No Photos Yet
-        </AppText>
-        <AppText className="text-[14px] text-muted text-center mb-6">
-          Add photos that help other players find and judge this court.
-        </AppText>
-        <Pressable
-          testID="court-photos-add-first-btn"
-          onPress={onAddPhoto}
-          accessibilityRole="button"
-          accessibilityLabel="Add Photo"
-          className="bg-brand-gold px-8 py-[14px] rounded-[10px] active:opacity-80"
+        <View
+          testID="court-photos-empty"
+          className="flex-1 items-center justify-center py-16 px-8"
         >
-          <AppText className="text-on-brand-gold font-bold text-[15px]">Add Photo</AppText>
-        </Pressable>
-      </View>
+          <AppText className="text-[16px] font-semibold text-default mb-2 text-center">
+            No Photos Yet
+          </AppText>
+          <AppText className="text-[14px] text-muted text-center mb-6">
+            Add photos that help other players find and judge this court.
+          </AppText>
+          <Pressable
+            testID="court-photos-add-first-btn"
+            onPress={onAddPhoto}
+            accessibilityRole="button"
+            accessibilityLabel="Add Photo"
+            className="bg-brand-gold px-8 py-[14px] rounded-[10px] active:opacity-80"
+          >
+            <AppText className="text-on-brand-gold font-bold text-[15px]">Add Photo</AppText>
+          </Pressable>
+        </View>
+      </RefreshScrollView>
     );
   }
 
@@ -133,6 +137,7 @@ function PhotoGrid({
       )}
       contentContainerStyle={{ paddingBottom: 100 }}
       onRefresh={onRefresh}
+      refreshLabel="photos"
     />
   );
 }
@@ -157,7 +162,6 @@ export default function CourtPhotosScreen({
     header,
     isLoading,
     error,
-    isRefreshing,
     isUploading,
     uploadError,
     onRefresh,
@@ -236,7 +240,6 @@ export default function CourtPhotosScreen({
           testID="court-photos-error"
           className="flex-1 items-center justify-center px-8"
         >
-          <RefreshEmptyAction onRefresh={onRefresh} refreshScope={String(idOrSlug)} refreshLabel="photos" />
           <AppText className="text-[16px] font-semibold text-default mb-2">
             Could Not Load Photos
           </AppText>
@@ -298,7 +301,6 @@ export default function CourtPhotosScreen({
         photos={photos}
         photoSize={photoSize}
         onAddPhoto={handleAddPhoto}
-        refreshing={isRefreshing}
         onRefresh={onRefresh}
         onReport={setReportPhotoId}
       />

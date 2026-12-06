@@ -138,7 +138,11 @@ describe('native host adapters', () => {
     const screen = render(<RefreshFlatList data={[1]} renderItem={() => <Text>Cached row</Text>}
       contentContainerStyle={contentStyle} ListFooterComponent={footer} onRefresh={() => work.promise} />);
     expect(screen.queryByTestId('refresh-indicator')).toBeNull();
-    await act(async () => fireEvent.press(screen.getByLabelText('Refresh content')));
+    expect(screen.queryByText('Refresh content')).toBeNull();
+    const refresh = screen.getByRole('button', { name: 'Refresh content' });
+    expect(refresh.props.pointerEvents).toBe('none');
+    expect(screen.getByText('Cached row')).toBeTruthy();
+    await act(async () => fireEvent(refresh, 'accessibilityTap'));
     const overlay = screen.getByTestId('refresh-indicator');
     expect(StyleSheet.flatten(overlay.props.style)?.zIndex).toBeGreaterThan(0);
     expect(overlay.props.className.split(' ')).toEqual(expect.arrayContaining(['border', 'border-divider']));
@@ -184,21 +188,51 @@ describe('native host adapters', () => {
     expect(screen.getByText('Release to refresh')).toBeTruthy();
     screen.rerender(make('filter-b'));
     expect(screen.queryByTestId('refresh-indicator')).toBeNull();
-    await act(async () => fireEvent.press(screen.getByLabelText('Refresh content')));
+    await act(async () => fireEvent(screen.getByLabelText('Refresh content'), 'accessibilityTap'));
     mockUserId = 2; screen.rerender(make('filter-b'));
     expect(screen.queryByTestId('refresh-indicator')).toBeNull();
     await act(async () => work.resolve());
   });
 
-  it('keeps Android native busy controlled by explicit work only', async () => {
+  it.each([0, 1, 30])('pulls from the top of an iOS list with %i rows', async count => {
+    const run = jest.fn();
+    const screen = render(<RefreshFlatList testID="list" data={Array.from({ length: count }, (_, index) => index)}
+      renderItem={({ item }) => <Text>Row {item}</Text>} onRefresh={run} />);
+    const list = screen.getByTestId('list');
+    expect(list.props.bounces).toBe(true);
+    expect(list.props.alwaysBounceVertical).toBe(true);
+    await act(async () => {
+      fireEvent(list, 'scrollBeginDrag', scroll(0));
+      fireEvent(list, 'scrollEndDrag', scroll(-90));
+    });
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, 1, 30])('uses the native Android refresh control for a list with %i rows', async count => {
     jest.replaceProperty(Platform, 'OS', 'android');
     const work = deferred<void>();
-    const screen = render(<RefreshFlatList data={[]} renderItem={() => null} refreshing onRefresh={() => work.promise} />);
+    const screen = render(<RefreshFlatList data={Array.from({ length: count }, (_, index) => index)}
+      renderItem={({ item }) => <Text>Row {item}</Text>} refreshing onRefresh={() => work.promise} />);
     expect(screen.UNSAFE_getByType(RefreshControl).props.refreshing).toBe(false);
     await act(async () => screen.UNSAFE_getByType(RefreshControl).props.onRefresh());
     expect(screen.UNSAFE_getByType(RefreshControl).props.refreshing).toBe(true);
     await act(async () => work.resolve());
     expect(screen.UNSAFE_getByType(RefreshControl).props.refreshing).toBe(false);
+  });
+
+  it('supports Android accessibility and keyboard activation on an empty scroll surface', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const run = jest.fn();
+    const screen = render(<RefreshScrollView onRefresh={run}><Text>No items</Text></RefreshScrollView>);
+    expect(screen.queryByText('Refresh content')).toBeNull();
+    expect(screen.UNSAFE_getByType(RefreshControl)).toBeTruthy();
+    const refresh = screen.getByRole('button', { name: 'Refresh content' });
+    expect(refresh.props.accessibilityActions).toEqual([{ name: 'activate' }]);
+    await act(async () => fireEvent(refresh, 'accessibilityAction', { nativeEvent: { actionName: 'activate' } }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(refresh.props.focusable).toBe(true);
+    await act(async () => fireEvent(refresh, 'click', { nativeEvent: {}, currentTarget: 1, target: 1 }));
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('does not add refresh to League Chat and preserves chronological chat footer/composer', () => {
@@ -217,19 +251,7 @@ describe('native host adapters', () => {
     expect(refreshedList.props.ListFooterComponent.type).toBe(footerType);
     expect(refreshedList.props.onContentSizeChange).toEqual(expect.any(Function));
     expect(screen.getByText('Composer')).toBeTruthy();
-    expect(screen.getByLabelText('Refresh messages')).toBeTruthy();
-
-    screen.rerender(
-      <ChatView
-        {...props}
-        onRefresh={() => Promise.resolve()}
-        refreshScope="peer-1"
-        showRefreshAction={false}
-      />,
-    );
-    expect(screen.queryByLabelText('Refresh messages')).toBeNull();
-    expect(screen.UNSAFE_getByType(FlatList).props.accessibilityActions).toEqual(
-      expect.arrayContaining([{ name: 'refresh', label: 'Refresh' }]),
-    );
+    expect(screen.queryByText('Refresh messages')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Refresh messages' })).toBeTruthy();
   });
 });

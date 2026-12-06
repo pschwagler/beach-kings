@@ -1,6 +1,6 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
+import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * NotificationsBody — chrome-free notification content.
  *
@@ -136,10 +136,15 @@ export default function NotificationsBody({
       return <NotificationsSkeleton count={6} />;
     }
     if (error != null && (notifications.length === 0 || isAccessRevokedError(error))) {
-      return <><NotificationsErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={activeFilter} /></>;
+      return <NotificationsErrorState onRetry={onRetry} />;
     }
     if (notifications.length === 0) {
-      return <><NotificationsEmptyState filter={activeFilter} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={activeFilter} refreshLabel="notifications" /></>;
+      return (
+        <RefreshScrollView testID="notifications-empty-scroll" contentContainerStyle={{ flexGrow: 1 }}
+          onRefresh={onRefresh} refreshScope={activeFilter} refreshLabel="notifications">
+          <NotificationsEmptyState filter={activeFilter} />
+        </RefreshScrollView>
+      );
     }
 
     return (
@@ -157,7 +162,8 @@ export default function NotificationsBody({
           />
         )}
         onRefresh={onRefresh}
-          refreshScope={activeFilter}
+        refreshLabel="notifications"
+        refreshScope={activeFilter}
       />
     );
   };

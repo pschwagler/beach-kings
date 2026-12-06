@@ -1,4 +1,3 @@
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import { isAccessRevokedError } from '@/lib/apiError';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
@@ -309,7 +308,7 @@ export default function CourtDetailScreen({
         testID="court-detail-screen"
       >
         <TopNav title="Court" showBack />
-        <><CourtDetailErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={String(idOrSlug)} /></>
+        <CourtDetailErrorState onRetry={onRetry} />
       </SafeAreaView>
     );
   }

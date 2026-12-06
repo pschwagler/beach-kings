@@ -126,7 +126,8 @@ describe('AccountModerationScreen', () => {
     );
     expect(await view.findByText('Keep this viewer-safe warning visible.')).toBeTruthy();
 
-    fireEvent.press(view.getByText('Refresh status'));
+    expect(view.queryByText('Refresh status')).toBeNull();
+    fireEvent(view.getByLabelText('Refresh account status'), 'accessibilityTap');
 
     expect(await view.findByText('Account status may be out of date')).toBeTruthy();
     expect(view.getByText('Keep this viewer-safe warning visible.')).toBeTruthy();

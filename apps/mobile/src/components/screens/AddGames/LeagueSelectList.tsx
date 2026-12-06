@@ -189,26 +189,25 @@ export default function LeagueSelectList({
 
   if (!hasLeagues) {
     return (
-      <View
-        testID="league-list-empty"
-        className="items-center py-xl px-lg"
-      >
-        <AppText className="text-body font-bold text-default mb-sm text-center">
-          No leagues yet
-        </AppText>
-        <AppText className="text-body text-muted mb-xl text-center">
-          You&apos;re not in any leagues yet. Join one to start recording games.
-        </AppText>
-        <Pressable
-          testID="league-list-join-cta"
-          onPress={onJoinLeague}
-          accessibilityRole="button"
-          accessibilityLabel="Find leagues"
-          className="px-lg py-sm bg-brand-teal rounded-lg"
-        >
-          <AppText className="text-on-brand-teal font-semibold text-body">Find Leagues</AppText>
-        </Pressable>
-      </View>
+      <RefreshScrollView onRefresh={onRefresh} refreshLabel="leagues">
+        <View testID="league-list-empty" className="items-center py-xl px-lg">
+          <AppText className="text-body font-bold text-default mb-sm text-center">
+            No leagues yet
+          </AppText>
+          <AppText className="text-body text-muted mb-xl text-center">
+            You&apos;re not in any leagues yet. Join one to start recording games.
+          </AppText>
+          <Pressable
+            testID="league-list-join-cta"
+            onPress={onJoinLeague}
+            accessibilityRole="button"
+            accessibilityLabel="Find leagues"
+            className="px-lg py-sm bg-brand-teal rounded-lg"
+          >
+            <AppText className="text-on-brand-teal font-semibold text-body">Find Leagues</AppText>
+          </Pressable>
+        </View>
+      </RefreshScrollView>
     );
   }
 
@@ -217,6 +216,7 @@ export default function LeagueSelectList({
       testID="league-list"
       showsVerticalScrollIndicator={false}
       onRefresh={onRefresh}
+      refreshLabel="leagues"
     >
       <AppText className="text-[12px] font-semibold text-muted uppercase tracking-wide mb-[10px]">
         Your Leagues

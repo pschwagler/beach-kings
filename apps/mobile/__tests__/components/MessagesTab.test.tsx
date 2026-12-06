@@ -178,7 +178,7 @@ describe('MessagesTab — empty state', () => {
     await waitFor(() => {
       expect(screen.getByTestId('messages-empty-state')).toBeTruthy();
     });
-    expect(screen.queryByLabelText('Refresh messages')).toBeNull();
+    expect(screen.queryByText('Refresh messages')).toBeNull();
     expect(screen.getByTestId('messages-empty-scroll').props.alwaysBounceVertical).toBe(true);
     const scroll = screen.getByTestId('messages-empty-scroll');
     const event = (y: number) => ({ nativeEvent: { contentOffset: { x: 0, y }, contentInset: { top: 0 } } });
@@ -330,11 +330,11 @@ describe('MessagesTab — search', () => {
     await waitFor(() => expect(screen.getByTestId('convo-row-10')).toBeTruthy());
     fireEvent.changeText(screen.getByTestId('messages-search-input'), 'Al');
     mockGetConversations.mockImplementation(() => new Promise(() => undefined));
-    await act(async () => fireEvent.press(screen.getByLabelText('Refresh content')));
-    expect(screen.getByLabelText('Refresh content').props.accessibilityState.busy).toBe(true);
+    await act(async () => fireEvent(screen.getByLabelText('Refresh messages'), 'accessibilityTap'));
+    expect(screen.getByLabelText('Refresh messages').props.accessibilityState.busy).toBe(true);
     fireEvent.changeText(screen.getByTestId('messages-search-input'), 'Alex');
     expect(screen.getByTestId('convo-row-10')).toBeTruthy();
-    expect(screen.getByLabelText('Refresh content').props.accessibilityState.busy).toBe(false);
+    expect(screen.getByLabelText('Refresh messages').props.accessibilityState.busy).toBe(false);
   });
 
   it('renders search input', async () => {

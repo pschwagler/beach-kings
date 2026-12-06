@@ -7,7 +7,7 @@ export const PULL_THRESHOLD = 72;
 type ScrollEvent = NativeSyntheticEvent<NativeScrollEvent>;
 const distance = (event: ScrollEvent) => -(event.nativeEvent.contentOffset.y + (event.nativeEvent.contentInset?.top ?? 0));
 
-export function useRefreshGesture(props: ScrollViewProps, refreshing: boolean, onRefresh: (() => void) | undefined, scope: string) {
+export function useRefreshGesture(props: ScrollViewProps, refreshing: boolean, onRefresh: () => void, scope: string) {
   const palette = usePaletteColors();
   const [pull, setPull] = useState<'idle' | 'pulling' | 'armed'>('idle');
   const dragging = useRef(false);
@@ -18,20 +18,11 @@ export function useRefreshGesture(props: ScrollViewProps, refreshing: boolean, o
     const subscription = AppState.addEventListener('change', state => { if (state !== 'active') reset(); });
     return () => subscription.remove();
   }, [reset]);
-  if (!onRefresh) return { pull, scrollProps: props };
-  const common: ScrollViewProps = {
-    ...props,
-    accessibilityActions: [...(props.accessibilityActions ?? []), { name: 'refresh', label: 'Refresh' }],
-    onAccessibilityAction: event => {
-      if (event.nativeEvent.actionName === 'refresh' && !refreshing) onRefresh();
-      props.onAccessibilityAction?.(event);
-    },
-  };
   if (Platform.OS !== 'ios') return { pull, scrollProps: {
-    ...common, refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={palette.brandTeal} />,
+    ...props, refreshControl: <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[palette.brandTeal]} />,
   } };
   return { pull, scrollProps: {
-    ...common, refreshControl: undefined, alwaysBounceVertical: true, scrollEventThrottle: 16,
+    ...props, refreshControl: undefined, bounces: true, alwaysBounceVertical: true, scrollEventThrottle: 16,
     onScrollBeginDrag: (event: ScrollEvent) => {
       dragging.current = !refreshing && distance(event) >= -1;
       props.onScrollBeginDrag?.(event);

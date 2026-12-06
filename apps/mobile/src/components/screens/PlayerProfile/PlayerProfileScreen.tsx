@@ -1,4 +1,3 @@
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import { isAccessRevokedError } from '@/lib/apiError';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
@@ -206,7 +205,7 @@ export default function PlayerProfileScreen({
       {isLoading && !isRefreshing ? (
         <PlayerProfileSkeleton />
       ) : error != null && (profileData == null || isAccessRevokedError(error)) ? (
-        <><PlayerProfileErrorState onRetry={onRefresh} notFound={isNotFound} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={String(playerId)} /></>
+        <PlayerProfileErrorState onRetry={onRefresh} notFound={isNotFound} />
       ) : profileData != null ? (
         <RefreshScrollView
           testID="player-profile-scroll"

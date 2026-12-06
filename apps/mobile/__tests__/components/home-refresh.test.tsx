@@ -134,9 +134,9 @@ describe('Home pull surface', () => {
     const tree = setup();
     fireEvent(tree.scroll, 'scrollBeginDrag', scrollEvent(-30, 30));
     fireEvent(tree.scroll, 'scrollEndDrag', scrollEvent(-110, 30));
-    fireEvent.press(tree.getByRole('button', { name: 'Refresh Home' }));
-    fireEvent(tree.scroll, 'accessibilityAction', { nativeEvent: { actionName: 'refresh' } });
-    expect(tree.onRefresh).toHaveBeenCalledTimes(3);
+    expect(tree.queryByText('Refresh Home')).toBeNull();
+    fireEvent(tree.getByRole('button', { name: 'Refresh Home' }), 'accessibilityTap');
+    expect(tree.onRefresh).toHaveBeenCalledTimes(2);
   });
 
   it('keeps native Android pull but uses the explicit controlled busy state', () => {
