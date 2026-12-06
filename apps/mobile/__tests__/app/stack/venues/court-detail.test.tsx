@@ -571,6 +571,8 @@ describe('CourtDetailScreen — attendance and Home Courts', () => {
     mockGetMyCourtCheckIn.mockReturnValue(new Promise(() => {}));
     await act(async () => {
       void client.invalidateQueries({ queryKey: courtKeys.myCheckIn(7) });
+      // Let React Query deliver the refetch notification before checking the button.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     });
     expect(screen.getByRole('button', { name: 'Check In' })).toBeEnabled();
   });
