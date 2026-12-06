@@ -8,13 +8,16 @@ from httpx import ASGITransport, AsyncClient
 from backend.api.auth_dependencies import require_verified_player
 from backend.api.routes.users import router
 from backend.database.db import get_db_session
-from backend.database.models import League, Match, Player, Session, SessionStatus
+from backend.database.models import League, Match, Player, Session, SessionStatus, TeamTournament
 from backend.services.stats import my_stats_service
 from backend.services.stats.my_stats_matchups_service import (
     get_partner_matchups,
     get_shared_history,
 )
-from backend.services.stats.stats_calc_data import calculate_global_stats_async
+from backend.services.stats.stats_calc_data import (
+    calculate_global_stats_async,
+    calculate_league_stats_async,
+)
 
 
 async def test_empty_ranked_range_keeps_only_an_active_shared_identity(db_session):
@@ -51,6 +54,86 @@ async def test_empty_ranked_range_keeps_only_an_active_shared_identity(db_sessio
     partner.deleted_at = datetime.now(timezone.utc)
     await db_session.flush()
     assert await get_shared_history(db_session, viewer.id, partner.id, against=False) is None
+
+
+async def test_empty_range_keeps_opponent_identity_from_scoped_aggregate(db_session):
+    viewer, partner, opponent, other, stranger = [
+        Player(full_name=name) for name in ("River", "Cove", "Shore", "Tide", "Dune")
+    ]
+    league, other_league = League(name="Demo"), League(name="Other")
+    db_session.add_all([viewer, partner, opponent, other, stranger, league, other_league])
+    await db_session.flush()
+    game_session = Session(
+        name="Private tournament backing session",
+        date=(date.today() - timedelta(days=60)).isoformat(),
+        league_id=league.id,
+        status=SessionStatus.SUBMITTED,
+        created_by=opponent.id,
+    )
+    db_session.add(game_session)
+    await db_session.flush()
+    now = datetime.now(timezone.utc)
+    db_session.add_all(
+        [
+            TeamTournament(
+                name="Private tournament",
+                director_player_id=opponent.id,
+                session_id=game_session.id,
+                state="COMPLETE",
+                starts_at=now,
+                expected_ends_at=now,
+                location_name="Demo Beach",
+                court_names=["Demo Court"],
+            ),
+            Match(
+                session_id=game_session.id,
+                team1_player1_id=viewer.id,
+                team1_player2_id=partner.id,
+                team2_player1_id=opponent.id,
+                team2_player2_id=other.id,
+                team1_score=21,
+                team2_score=2,
+                winner=1,
+                is_ranked=True,
+                ranked_intent=True,
+            ),
+        ]
+    )
+    await db_session.flush()
+    await calculate_global_stats_async(db_session)
+    await calculate_league_stats_async(db_session, league.id)
+
+    for league_id in (None, league.id):
+        full = await get_shared_history(
+            db_session, viewer.id, opponent.id, against=True, league_id=league_id
+        )
+        assert full is not None and full.record.games_played == 1
+        assert full.has_hidden_games and full.games == []
+        empty = await get_shared_history(
+            db_session, viewer.id, opponent.id, against=True, league_id=league_id, days=30
+        )
+        assert empty is not None and empty.player.player_id == opponent.id
+        assert empty.record.games_played == 0 and empty.games == []
+        assert not empty.has_hidden_games and empty.next_cursor is None
+
+    assert (
+        await get_shared_history(db_session, stranger.id, opponent.id, against=True, days=30)
+        is None
+    )
+    assert (
+        await get_shared_history(
+            db_session, viewer.id, opponent.id, against=True, league_id=other_league.id, days=30
+        )
+        is None
+    )
+    assert (
+        await get_shared_history(db_session, viewer.id, partner.id, against=False, days=30) is None
+    )
+    opponent.deleted_at = now
+    await db_session.flush()
+    assert (
+        await get_shared_history(db_session, viewer.id, opponent.id, against=True, days=30) is None
+    )
 
 
 async def test_partner_matchups_include_both_sides_and_respect_stats_filters(

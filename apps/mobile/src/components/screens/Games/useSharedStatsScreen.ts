@@ -21,6 +21,10 @@ export function useSharedStatsScreen(
   const inconsistentPages = firstPage != null && pages?.slice(1).some((page) => (
     page == null || page.has_hidden_games !== firstPage.has_hidden_games
       || page.record.games_played !== firstPage.record.games_played
+      || page.record.wins !== firstPage.record.wins
+      || page.record.losses !== firstPage.record.losses
+      || page.record.ties !== firstPage.record.ties
+      || page.record.win_rate !== firstPage.record.win_rate
   )) === true;
   const { isError, isFetching } = query;
   const { queryKey } = options;
@@ -31,8 +35,12 @@ export function useSharedStatsScreen(
   }, [inconsistentPages, isError, isFetching, queryClient, queryKey]);
 
   const accessRevoked = isAccessRevokedError(query.error);
-  const history = accessRevoked ? null : inconsistentPages ? undefined : firstPage;
-  const games = useMemo(() => mergeMatchupGames(query.data?.pages), [query.data]);
+  // A background refetch can get newer access on page one and then fail on a
+  // later page. TanStack retains the entire old result until the read succeeds.
+  const refreshingPages = (query.isRefetching || query.isPaused) && (pages?.length ?? 0) > 1;
+  const history = accessRevoked ? null
+    : inconsistentPages || refreshingPages || query.isRefetchError ? undefined : firstPage;
+  const games = useMemo(() => mergeMatchupGames(pages), [pages]);
 
   const profileOptions = socialQueries.profile(userId, playerId, isAuthenticated && !accessRevoked
     && firstPage != null);
@@ -50,8 +58,14 @@ export function useSharedStatsScreen(
     && capability?.actions.friend_request && capability.actions.direct_message
     ? presentRelationship(status) : null;
 
+  const refreshHistory = async () => {
+    // Discard old cursors, including any in-flight Load more, and start from
+    // the first page. Only reset the exact viewer, player, and range.
+    await queryClient.resetQueries({ queryKey, exact: true }, { throwOnError: true });
+    return queryClient.getQueryState(queryKey);
+  };
   const onRefresh = () => Promise.all([
-    query.refetch({ cancelRefetch: false }),
+    refreshHistory(),
     profileOptions.enabled && profile.refetch({ cancelRefetch: false }),
     friendOptions.enabled && friend.refetch({ cancelRefetch: false }),
     safetyOptions.enabled && safety.refetch({ cancelRefetch: false }),

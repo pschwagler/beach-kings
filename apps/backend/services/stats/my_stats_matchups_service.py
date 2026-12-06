@@ -26,6 +26,7 @@ from backend.services.stats.my_stats_dates import session_day_key
 from backend.services.stats.my_stats_service import (
     _SUBMITTED_STATUSES,
     _days_to_cutoff,
+    has_opponent_aggregate,
     has_ranked_tournament_games,
 )
 from backend.services.stats.stats_calc_data import stat_eligible_match_conditions
@@ -403,7 +404,14 @@ async def get_shared_history(
     ).select_from(games)
     record = (await session.execute(counts)).one()
     if not (record.wins or record.losses or record.ties):
-        if before is not None or not await _has_visible_shared_game(
+        if before is not None:
+            return None
+        # My Stats already identifies opponents in viewer-scoped aggregates,
+        # even when their underlying tournament games are restricted.
+        known_opponent = against and await has_opponent_aggregate(
+            session, player_id, peer_id, league_id
+        )
+        if not known_opponent and not await _has_visible_shared_game(
             session, player_id, peer_id, league_id, against, include_tournaments
         ):
             return None

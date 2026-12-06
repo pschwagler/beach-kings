@@ -14,8 +14,8 @@
  */
 
 import React from 'react';
-import { render as renderTestingLibrary, screen, fireEvent, waitFor } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render as renderTestingLibrary, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { statsKeys } from '@/features/stats';
 
@@ -709,7 +709,7 @@ describe('Shared stats', () => {
 
   beforeEach(() => {
     mockLocalSearchParams.mockReturnValue({ id: '10', days: '30', leagueId: '2', relationship: 'opponent' });
-    mockGetMyStatsSharedHistory.mockResolvedValue(history);
+    mockGetMyStatsSharedHistory.mockReset().mockResolvedValue(history);
     mockGetPublicPlayer.mockResolvedValue({ id: 10, is_placeholder: false, game_history_visible: false });
     mockBatchFriendStatus.mockResolvedValue({ relationships: { 10: { status: 'none', request_id: null } } });
     mockGetInteractionCapabilities.mockResolvedValue({
@@ -814,6 +814,17 @@ describe('Shared stats', () => {
     expect(screen.queryByText('1W · 1L')).toBeNull();
   });
 
+  it('refreshes an empty range and renders newly available results in that scope', async () => {
+    mockGetMyStatsSharedHistory.mockResolvedValueOnce(emptyHistory).mockResolvedValueOnce(history);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+    await act(async () => fireEvent(screen.getByLabelText('Refresh shared stats and games'), 'accessibilityTap'));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ days: 30, league_id: 2, before_id: undefined }), expect.anything(),
+    );
+  });
+
   it('keeps the known active player name plain when the all-time range is empty and the profile is unavailable', async () => {
     mockLocalSearchParams.mockReturnValue({ id: '10', relationship: 'partner' });
     mockGetMyStatsSharedHistory.mockResolvedValue(emptyHistory);
@@ -854,6 +865,77 @@ describe('Shared stats', () => {
     expect(mockGetMyStatsSharedHistory).toHaveBeenNthCalledWith(
       3, 'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
     );
+  });
+
+  it('restarts at the first page when wins and losses change without changing the game count', async () => {
+    const corrected = { ...history, record: { ...history.record, wins: 2, losses: 0, win_rate: 100 } };
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({ ...history, next_cursor: { id: 32, session_date: '2026-11-25' } })
+      .mockResolvedValueOnce({ ...corrected, games: [] })
+      .mockResolvedValueOnce(corrected);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('1W · 1L')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('2W · 0L')).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
+    );
+  });
+
+  it('cancels a pending next page and starts a new first-page request on refresh', async () => {
+    let pendingSignal: AbortSignal | undefined;
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({ ...history, next_cursor: { id: 32, session_date: '2026-11-25' } })
+      .mockImplementationOnce((_relationship, _playerId, _filters, request) => {
+        pendingSignal = request.signal;
+        return new Promise(() => undefined);
+      })
+      .mockResolvedValueOnce(history);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    await waitFor(() => expect(pendingSignal).toBeDefined());
+    await act(async () => fireEvent(screen.getByLabelText('Refresh shared stats and games'), 'accessibilityTap'));
+    await waitFor(() => expect(mockGetMyStatsSharedHistory).toHaveBeenCalledTimes(3));
+    expect(pendingSignal?.aborted).toBe(true);
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
+    );
+    expect(await screen.findByText('18-21')).toBeTruthy();
+  });
+
+  it.each(['failed', 'paused'])('hides older scores when a background refresh gets fresh visibility then becomes %s', async (state) => {
+    const cursor = { id: 32, session_date: '2026-11-25' };
+    const stale = { ...history, has_hidden_games: false };
+    const queryKey = statsKeys.sharedHistory(7, 'opponent', 10, { days: 30, league_id: 2 });
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({
+        ...stale, next_cursor: cursor, games: [{ ...history.games[0], my_score: 21, opponent_score: 2, result: 'W' }],
+      })
+      .mockResolvedValueOnce({ ...stale, games: [{ ...history.games[0], id: 31 }] })
+      .mockResolvedValueOnce({ ...history, next_cursor: cursor })
+      .mockImplementationOnce(async () => {
+        if (state === 'paused') onlineManager.setOnline(false);
+        throw new Error('The second page is offline');
+      })
+      .mockResolvedValueOnce(history);
+    const client = makeClient();
+    if (state === 'paused') client.setQueryDefaults(queryKey, { retry: 1, retryDelay: 0 });
+    render(<SharedStatsRoute />, client);
+    expect(await screen.findByText('21-2')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    try {
+      act(() => { void client.invalidateQueries({ queryKey }); });
+      expect(await screen.findByText('Could not load shared stats')).toBeTruthy();
+      if (state === 'paused') expect(client.getQueryState(queryKey)?.fetchStatus).toBe('paused');
+      expect(screen.queryByText('21-2')).toBeNull();
+    } finally {
+      await act(async () => onlineManager.setOnline(true));
+    }
+    if (state === 'failed') fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(screen.queryByText('21-2')).toBeNull();
   });
 
   it.each([

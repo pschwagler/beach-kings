@@ -3,7 +3,6 @@ import { View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { MyStatsRelationship } from '@beach-kings/shared';
-import SectionError from '@/components/home/SectionError';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
 import AppText from '@/components/ui/AppText';
 import Button from '@/components/ui/Button';
@@ -39,6 +38,7 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
   const isPartner = relationship === 'partner';
   const range = RANGES.find((option) => option.days === days)?.value ?? 'custom';
   const scope = JSON.stringify([relationship, playerId, days, leagueId]);
+  const validScope = relationship != null && playerId > 0;
   const hasGames = history != null && history.record.games_played > 0;
   const header = history == null ? null : (
     <SharedStatsHeader
@@ -52,73 +52,38 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
     />
   );
 
-  let content: React.ReactNode;
-  if (relationship == null || playerId === 0 || history === null || history?.record.games_played === 0) {
-    content = (
-      <View className="flex-1">
-        {header != null && <View className="px-4 pt-5">{header}</View>}
-        <EmptyState
-          title="No shared games"
-          description={days == null ? 'All time shows ranked games. Select a shorter range to check recent games.'
-            : 'There are no shared games available in this period.'}
-        />
-      </View>
+  let emptyContent: React.ReactNode;
+  if (!validScope || history === null || history?.record.games_played === 0) {
+    emptyContent = (
+      <EmptyState
+        title="No shared games"
+        description={days == null ? 'All time shows ranked games. Select a shorter range to check recent games.'
+          : 'There are no shared games available in this period.'}
+      />
     );
-  } else if (history === undefined && query.isError) {
-    content = <EmptyState title="Could not load shared stats" primaryAction={{ label: 'Try again', onPress: onRefresh }} />;
+  } else if (history === undefined && (query.isError || query.isPaused)) {
+    emptyContent = (
+      <EmptyState
+        title="Could not load shared stats"
+        primaryAction={{ label: 'Try again', onPress: () => { void onRefresh().catch(() => undefined); } }}
+      />
+    );
   } else if (history === undefined) {
-    content = (
-      <View className="gap-3 px-4 py-5">
+    emptyContent = (
+      <View className="gap-3">
         <LoadingSkeleton width="70%" height={26} borderRadius={6} />
         <LoadingSkeleton width="100%" height={100} borderRadius={10} />
       </View>
     );
   } else {
-    content = (
-      <RefreshFlatList
-        key={scope}
-        data={games}
-        keyExtractor={(game) => String(game.id)}
-        renderItem={({ item }) => <MatchupGameCard game={item} teammate={isPartner ? undefined : item.teammate.name} />}
-        ItemSeparatorComponent={() => <View className="h-2" />}
-        contentContainerClassName="px-4 pb-8 pt-5"
-        onRefresh={onRefresh}
-        refreshLabel="shared stats and games"
-        refreshScope={scope}
-        ListHeaderComponent={(
-          <View className="gap-4 pb-3">
-            {query.isRefetchError && <SectionError message="Your shared stats may be out of date." onRetry={onRefresh} />}
-            {header}
-            <View className="gap-1">
-              <AppText accessibilityRole="header" className="text-[15px] font-bold text-default">Game History</AppText>
-              {games.length > 0 && <AppText className="text-[13px] text-muted">Your score first</AppText>}
-              {history.has_hidden_games && (
-                <AppText className="text-[13px] text-muted">Some games are included in the record but their details are unavailable.</AppText>
-              )}
-            </View>
-          </View>
-        )}
-        ListEmptyComponent={<EmptyState title="No game details available" />}
-        ListFooterComponent={query.hasNextPage ? (
-          <View className="pt-3">
-            <Button
-              title={query.isFetchNextPageError ? 'Retry loading more games' : 'Load more games'}
-              variant="outline"
-              loading={query.isFetchingNextPage}
-              disabled={query.isFetching}
-              onPress={() => { void query.fetchNextPage({ cancelRefetch: false }); }}
-            />
-          </View>
-        ) : null}
-      />
-    );
+    emptyContent = <EmptyState title="No game details available" />;
   }
 
   const title = relationship == null ? 'Shared Stats' : isPartner ? 'Partner Stats' : 'Opponent Stats';
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top', 'bottom']} testID="shared-stats-screen">
       <TopNav title={title} showBack />
-      {relationship != null && playerId > 0 && (
+      {validScope && (
         <View className="gap-1 px-4 pt-3">
           <SegmentControl
             items={RANGES}
@@ -137,7 +102,43 @@ export default function SharedStatsScreen({ relationship, playerId, days, league
           )}
         </View>
       )}
-      {content}
+      <RefreshFlatList
+        key={scope}
+        data={hasGames ? games : []}
+        keyExtractor={(game) => String(game.id)}
+        renderItem={({ item }) => <MatchupGameCard game={item} teammate={isPartner ? undefined : item.teammate.name} />}
+        ItemSeparatorComponent={() => <View className="h-2" />}
+        contentContainerClassName="grow px-4 pb-8 pt-5"
+        onRefresh={validScope ? onRefresh : undefined}
+        refreshLabel="shared stats and games"
+        refreshScope={scope}
+        ListHeaderComponent={header == null ? null : (
+          <View className="gap-4 pb-3">
+            {header}
+            {hasGames && (
+              <View className="gap-1">
+                <AppText accessibilityRole="header" className="text-[15px] font-bold text-default">Game History</AppText>
+                {games.length > 0 && <AppText className="text-[13px] text-muted">Your score first</AppText>}
+                {history?.has_hidden_games && (
+                  <AppText className="text-[13px] text-muted">Some games are included in the record but their details are unavailable.</AppText>
+                )}
+              </View>
+            )}
+          </View>
+        )}
+        ListEmptyComponent={<View className="grow">{emptyContent}</View>}
+        ListFooterComponent={hasGames && query.hasNextPage ? (
+          <View className="pt-3">
+            <Button
+              title={query.isFetchNextPageError ? 'Retry loading more games' : 'Load more games'}
+              variant="outline"
+              loading={query.isFetchingNextPage}
+              disabled={query.isFetching}
+              onPress={() => { void query.fetchNextPage({ cancelRefetch: false }); }}
+            />
+          </View>
+        ) : null}
+      />
     </SafeAreaView>
   );
 }

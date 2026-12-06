@@ -442,6 +442,19 @@ async def _opponents_from_aggregates(
     ]
 
 
+async def has_opponent_aggregate(
+    session: AsyncSession, player_id: int, opponent_id: int, league_id: int | None
+) -> bool:
+    """Check whether My Stats already identifies this active opponent to the viewer."""
+    stats = OpponentStats if league_id is None else OpponentStatsLeague
+    query = select(stats.opponent_id).where(
+        stats.player_id == player_id, stats.opponent_id == opponent_id, stats.games > 0
+    )
+    if league_id is not None:
+        query = query.where(OpponentStatsLeague.league_id == league_id)
+    return await session.scalar(query.limit(1)) is not None
+
+
 async def _elo_timeline_full(
     session: AsyncSession, player_id: int, league_id: Optional[int]
 ) -> List[Dict]:
