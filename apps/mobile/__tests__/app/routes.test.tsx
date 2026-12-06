@@ -667,20 +667,15 @@ describe('app/(auth)/login — LoginScreen', () => {
     });
   });
 
-  it('shows an alert when login throws', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    mockLogin.mockRejectedValue(new Error('invalid credentials'));
+  it('shows an inline error when login throws', async () => {
+    mockLogin.mockRejectedValue(new Error('network error'));
     const { getByTestId } = render(<LoginScreen />);
     fireEvent.changeText(getByTestId('input-Email'), 'bad@example.com');
     fireEvent.changeText(getByTestId('input-Password'), 'wrongpass1');
     fireEvent.press(getByTestId('button-Log In'));
-    await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith(
-        'Login Failed',
-        'Invalid email or password. Please try again.',
-      );
-    });
-    alertSpy.mockRestore();
+    expect(await screen.findByText(
+      'Couldn’t log in right now. Check your connection and try again.',
+    )).toBeTruthy();
   });
 
   it('renders the sign up link', () => {
