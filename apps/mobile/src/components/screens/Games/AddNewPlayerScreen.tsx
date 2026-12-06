@@ -329,7 +329,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
                 key={opt.value}
                 testID={`add-new-player-level-${opt.value}`}
                 label={opt.label}
-                accessibilityLabel={`Level, ${opt.label}`}
+                accessibilityLabel={`Level, ${opt.label}, optional`}
                 active={level === opt.value}
                 onPress={() => handleLevelPress(opt.value as SkillLevel)}
               />
@@ -351,7 +351,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
                 key={opt.value}
                 testID={`add-new-player-gender-${opt.value}`}
                 label={opt.label}
-                accessibilityLabel={`Gender, ${opt.label}`}
+                accessibilityLabel={`Gender, ${opt.label}, optional`}
                 active={gender === opt.value}
                 onPress={() => handleGenderPress(opt.value as PlayerGender)}
               />
