@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from 'react-native';
@@ -19,6 +18,7 @@ import { api } from '@/lib/api';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import DeleteAccountDialog from './DeleteAccountDialog';
 import { useExplicitRefresh } from '@/components/refresh/useExplicitRefresh';
+import { RefreshScrollSurface } from '@/components/refresh/RefreshScrollView';
 
 interface AccountModerationScreenProps {
   readonly fullAccount?: boolean;
@@ -160,6 +160,7 @@ export default function AccountModerationScreen({
   const statementValid = statement.trim().length >= 10;
   const showStatusCard = accountState !== 'active' || restrictedUntil != null ||
     (!warningLoadError && !(statusQuery.isError && status == null));
+  const statusMissing = statusQuery.isError && status == null && requestedWarningId == null;
 
   const scheduleDeletion = () => {
     setDeletionError(null);
@@ -173,7 +174,10 @@ export default function AccountModerationScreen({
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top']} testID="account-moderation-screen">
       {!fullAccount && <TopNav title="Account status" showBack />}
-      <ScrollView
+      <RefreshScrollSurface
+        state={statusRefresh}
+        scope={String(userId)}
+        label="account status"
         className="flex-1"
         contentContainerClassName="px-lg py-2xl gap-lg"
         keyboardShouldPersistTaps="handled"
@@ -219,23 +223,18 @@ export default function AccountModerationScreen({
             ))}
           </View>
         )}
-        {statusQuery.isError && status == null && requestedWarningId == null && (
-          <AppText accessibilityRole="alert" className="text-[14px] text-danger">
-            Could not load account status. Please refresh and try again.
-          </AppText>
-        )}
-        {statusRefresh.error != null && status != null && (
+        {(statusMissing || (statusRefresh.error != null && status != null)) && (
           <View
             testID="account-status-refresh-error"
             accessibilityRole="alert"
             className="rounded-2xl border border-danger bg-danger-tint p-lg gap-sm"
           >
             <AppText className="text-[14px] font-semibold text-danger">
-              Account status may be out of date
+              {statusMissing ? 'Could not load account status' : 'Account status may be out of date'}
             </AppText>
-            <AppText className="text-[13px] text-danger">
-              {statusRefresh.error}
-            </AppText>
+            {statusRefresh.error != null && (
+              <AppText className="text-[13px] text-danger">{statusRefresh.error}</AppText>
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Retry refreshing account status"
@@ -331,21 +330,6 @@ export default function AccountModerationScreen({
           </View>
         )}
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityState={{
-            busy: statusRefresh.refreshing,
-            disabled: statusRefresh.refreshing,
-          }}
-          disabled={statusRefresh.refreshing}
-          onPress={statusRefresh.onRefresh}
-          className="min-h-touch items-center justify-center rounded-xl border border-default bg-surface px-lg active:opacity-70"
-        >
-          <AppText className="text-[15px] font-semibold text-default">
-            {statusRefresh.refreshing ? 'Refreshing status…' : 'Refresh status'}
-          </AppText>
-        </Pressable>
-
         {fullAccount && (
           <>
             <Pressable
@@ -364,7 +348,7 @@ export default function AccountModerationScreen({
             </Pressable>
           </>
         )}
-      </ScrollView>
+      </RefreshScrollSurface>
       <DeleteAccountDialog
         visible={showDeleteConfirm}
         isPending={deletionPending}

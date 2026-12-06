@@ -11,6 +11,7 @@ import { DrawerProvider } from '../src/contexts/DrawerContext';
 import { NotificationProvider } from '../src/contexts/NotificationContext';
 import { ToastProvider } from '../src/contexts/ToastContext';
 import AuthModal from '../src/components/auth/AuthModal';
+import SigninEmailPrompt from '../src/components/auth/SigninEmailPrompt';
 import GlobalModal from '../src/components/ui/GlobalModal';
 import GlobalDrawer from '../src/components/ui/GlobalDrawer';
 import Footer from '../src/components/Footer';
@@ -53,6 +54,7 @@ function LayoutContent({ children }: ChildrenProps) {
         onClose={closeAuthModal}
         onVerifySuccess={handleVerifySuccess}
       />
+      <SigninEmailPrompt suspended={isAuthModalOpen} />
       <GlobalModal />
       <GlobalDrawer />
     </div>

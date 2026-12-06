@@ -176,7 +176,7 @@ describe('FindPlayersBody — empty states', () => {
   it.each(['sameLeagueOnly', 'sharedFriendsOnly', 'nearMeEnabled', 'radiusMiles'] as const)('resets empty discovery refresh when %s changes', async field => {
     const onRefreshPlayers = jest.fn(() => new Promise<void>(() => undefined));
     const tree = render(<FindPlayersBody {...makeProps({ players: [], onRefreshPlayers })} />);
-    await act(async () => fireEvent.press(screen.getByLabelText('Refresh players')));
+    await act(async () => fireEvent(screen.getByLabelText('Refresh players'), 'accessibilityTap'));
     expect(screen.getByLabelText('Refresh players').props.accessibilityState.busy).toBe(true);
     tree.rerender(<FindPlayersBody {...makeProps({ players: [], onRefreshPlayers, [field]: field === 'radiusMiles' ? 100 : true })} />);
     expect(screen.getByLabelText('Refresh players').props.accessibilityState.busy).toBe(false);

@@ -1,5 +1,4 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
@@ -211,7 +210,7 @@ export default function MessagesBody({
     }
 
     if (error != null && (conversations.length === 0 || isAccessRevokedError(error))) {
-      return <><MessagesErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={JSON.stringify([folder, searchQuery])} /></>;
+      return <MessagesErrorState onRetry={onRetry} />;
     }
 
     return (
@@ -224,8 +223,8 @@ export default function MessagesBody({
         />
         {conversations.length === 0 ? (
           <RefreshScrollView testID="messages-empty-scroll" contentContainerStyle={{ flexGrow: 1 }}
-            alwaysBounceVertical onRefresh={onRefresh} refreshScope={JSON.stringify([folder, searchQuery])}
-            refreshLabel="messages" showRefreshAction={false}>
+            onRefresh={onRefresh} refreshScope={JSON.stringify([folder, searchQuery])}
+            refreshLabel="messages">
             <MessagesEmptyState onCompose={folder === 'inbox' ? onCompose : undefined} hidden={folder === 'hidden'} />
           </RefreshScrollView>
         ) : (
@@ -244,6 +243,7 @@ export default function MessagesBody({
             )}
             contentContainerStyle={{ paddingBottom: 100 }}
             onRefresh={onRefresh}
+            refreshLabel="messages"
             refreshScope={JSON.stringify([folder, searchQuery])}
           />
         )}

@@ -282,10 +282,10 @@ describe('FriendsBody — sections', () => {
   it('retires explicit refresh when a nonempty friend search changes', async () => {
     const onRefreshFriends = jest.fn(() => new Promise<void>(() => undefined));
     const tree = render(<FriendsBody {...makeProps({ onRefreshFriends, searchQuery: 'm' })} />);
-    await act(async () => fireEvent.press(screen.getByLabelText('Refresh content')));
-    expect(screen.getByLabelText('Refresh content').props.accessibilityState.busy).toBe(true);
+    await act(async () => fireEvent(screen.getByLabelText('Refresh friends'), 'accessibilityTap'));
+    expect(screen.getByLabelText('Refresh friends').props.accessibilityState.busy).toBe(true);
     tree.rerender(<FriendsBody {...makeProps({ onRefreshFriends, searchQuery: 'mo' })} />);
-    expect(screen.getByLabelText('Refresh content').props.accessibilityState.busy).toBe(false);
+    expect(screen.getByLabelText('Refresh friends').props.accessibilityState.busy).toBe(false);
   });
 
   it('renders all three sections with counts', () => {

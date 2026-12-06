@@ -1,4 +1,3 @@
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import { isAccessRevokedError } from '@/lib/apiError';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
 /**
@@ -185,7 +184,7 @@ export default function CourtsScreen(): React.ReactNode {
         testID="courts-screen"
       >
         {topNav}
-        <><CourtsErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={JSON.stringify([searchQuery, activeFilter, userLocation])} /></>
+        <CourtsErrorState onRetry={onRetry} />
       </SafeAreaView>
     );
   }

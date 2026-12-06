@@ -41,7 +41,7 @@ export interface UseLeagueStatsTabResult {
    */
   readonly selectedSeasonId: number | null;
   readonly availableSeasons: readonly { id: number; name: string }[];
-  readonly onSelectSeason: (id: number) => void;
+  readonly onSelectSeason: (id: number | null) => void;
   readonly onSetInnerTab: (tab: StatsInnerTab) => void;
 }
 
@@ -49,8 +49,6 @@ export interface UseLeagueStatsTabResult {
  * Returns data and state for the league player stats view.
  *
  * Backed by GET /api/leagues/:leagueId/players/:playerId/stats[?season_id=].
- * ``rank``, ``rating_delta``, and ``game_history`` are placeholders until the
- * backend computes them — the UI handles the empty/null values gracefully.
  */
 export function useLeagueStatsTab(
   leagueId: number | string,
@@ -103,13 +101,8 @@ export function useLeagueStatsTab(
   // runs, so we must surface the error rather than spin forever.
   const isUninitialised = selectedSeasonId === null && !seasonsQuery.isError;
 
-  // The Stats sub-view is per-season by design: its SeasonSelector renders only
-  // season pills (no "All" pill) and hides entirely for <=1 season. So
-  // onSelectSeason accepts only a concrete season id. The 'all' (all-time)
-  // sentinel is reachable solely via the zero-season auto-init above, where the
-  // selector is hidden and all-time is the only meaningful view.
-  const onSelectSeason = useCallback((id: number) => {
-    setSelectedSeasonId(id);
+  const onSelectSeason = useCallback((id: number | null) => {
+    setSelectedSeasonId(id ?? 'all');
   }, []);
 
   const onSetInnerTab = useCallback((tab: StatsInnerTab) => {
@@ -131,7 +124,7 @@ export function useLeagueStatsTab(
     innerTab,
     // Map internal 'all' sentinel back to null for the stable public interface.
     selectedSeasonId: selectedSeasonId === 'all' ? null : selectedSeasonId,
-    availableSeasons: seasonsQuery.data ?? [],
+    availableSeasons: selectedSeasonId === null ? [] : seasonsQuery.data ?? [],
     onSelectSeason,
     onSetInnerTab,
   };

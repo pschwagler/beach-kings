@@ -110,14 +110,14 @@ async def process_job(session: AsyncSession, job: AuthDeliveryJob) -> str:
                 _finish(job, "canceled", "phone_auth_disabled")
                 return "canceled"
             sent = await auth_service.send_sms_verification(session, code.phone_number, code.code)
-        elif job.channel == "email" and code.email:
+        elif job.channel == "email" and (code.email or code.email_link_address):
             sender = (
                 email_service.send_password_reset_code_email
                 if job.purpose == "password_reset"
                 else email_service.send_verification_code_email
             )
             sent = await sender(
-                code.email,
+                code.email_link_address or code.email,
                 code.code,
                 session=session,
                 idempotency_key=job.idempotency_key,

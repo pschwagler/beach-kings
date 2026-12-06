@@ -1,4 +1,3 @@
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * MyStatsScreen — orchestrator for the My Stats screen.
@@ -180,7 +179,7 @@ export default function MyStatsScreen(): React.ReactNode {
         testID="my-stats-screen"
       >
         <TopNav title="My Stats" showBack />
-        <><StatsErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={timeFilter} /></>
+        <StatsErrorState onRetry={onRetry} />
       </SafeAreaView>
     );
   }
