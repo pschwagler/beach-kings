@@ -26,6 +26,7 @@ import Avatar from '@/components/ui/Avatar';
 import {
   useLeagueStatsTab,
   type StatsInnerTab,
+  type UseLeagueStatsTabResult,
 } from './useLeagueStatsTab';
 import type { GameHistoryEntry, LeaguePlayerStats } from '@beach-kings/shared';
 import FilterChipBar from '@/components/ui/FilterChipBar';
@@ -43,22 +44,24 @@ function formatWinRate(rate: number): string {
 interface SeasonSelectorProps {
   readonly seasons: readonly { id: number; name: string }[];
   readonly selectedId: number | null;
-  readonly onSelect: (id: number) => void;
+  readonly onSelect: (id: number | null) => void;
 }
 
 function SeasonSelector({ seasons, selectedId, onSelect }: SeasonSelectorProps): React.ReactNode {
-  if (seasons.length <= 1) return null;
-  const value = String(selectedId ?? seasons[0]?.id);
+  if (seasons.length === 0) return null;
   return <FilterChipBar
-    items={seasons.map((season) => ({
-      value: String(season.id),
-      label: season.name,
-      testID: `stats-season-${season.id}`,
-    }))}
-    value={value}
+    items={[
+      { value: 'all', label: 'All', accessibilityLabel: 'All seasons', testID: 'stats-season-all' },
+      ...seasons.map((season) => ({
+        value: String(season.id),
+        label: season.name,
+        testID: `stats-season-${season.id}`,
+      })),
+    ]}
+    value={String(selectedId ?? 'all')}
     onValueChange={(nextValue) => {
       void hapticLight();
-      onSelect(Number(nextValue));
+      onSelect(nextValue === 'all' ? null : Number(nextValue));
     }}
     accessibilityLabel="Stats season filters"
     contentClassName="py-2"
@@ -332,6 +335,34 @@ export default function LeagueStatsTab({
     onSetInnerTab,
   } = useLeagueStatsTab(leagueId, playerId);
 
+  return (
+    <View className="flex-1">
+      <SeasonSelector
+        seasons={availableSeasons}
+        selectedId={selectedSeasonId}
+        onSelect={onSelectSeason}
+      />
+      <PlayerStatsContent
+        stats={stats}
+        isLoading={isLoading}
+        isError={isError}
+        innerTab={innerTab}
+        onSetInnerTab={onSetInnerTab}
+      />
+    </View>
+  );
+}
+
+function PlayerStatsContent({
+  stats,
+  isLoading,
+  isError,
+  innerTab,
+  onSetInnerTab,
+}: Pick<
+  UseLeagueStatsTabResult,
+  'stats' | 'isLoading' | 'isError' | 'innerTab' | 'onSetInnerTab'
+>): React.ReactNode {
   if (isLoading) {
     return (
       <View testID="player-stats-loading" className="flex-1 items-center justify-center">
@@ -393,12 +424,6 @@ export default function LeagueStatsTab({
         </AppText>
       </View>
 
-      <SeasonSelector
-        seasons={availableSeasons}
-        selectedId={selectedSeasonId}
-        onSelect={onSelectSeason}
-      />
-
       {/* Overview tiles */}
       <View className="flex-row gap-2 px-4 mb-4">
         <OverviewTile
@@ -407,7 +432,7 @@ export default function LeagueStatsTab({
         />
         <OverviewTile
           label="Rating"
-          value={formatElo(stats.rating)}
+          value={stats.season_id == null ? '—' : formatElo(stats.rating)}
           delta={stats.rating_delta}
         />
         <OverviewTile

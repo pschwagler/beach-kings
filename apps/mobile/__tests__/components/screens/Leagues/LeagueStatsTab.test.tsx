@@ -130,6 +130,97 @@ beforeEach(() => {
   mockGetLeagueSeasons.mockResolvedValue([]);
 });
 
+describe('LeagueStatsTab season filter', () => {
+  const spring = { id: 11, name: 'Spring', is_active: true };
+  const fall = { id: 12, name: 'Fall', is_active: false };
+  const springStats = makeStats({ season_id: spring.id, season_name: spring.name });
+
+  it('defaults to the active season and switches Stats and Game History between scopes', async () => {
+    mockGetLeagueSeasons.mockResolvedValue([fall, spring]);
+    mockGetLeaguePlayerStats.mockImplementation(async (_leagueId, _playerId, seasonId) => {
+      if (seasonId === spring.id) return springStats;
+      if (seasonId === fall.id) {
+        return makeStats({ season_id: fall.id, season_name: fall.name, game_history: [GAME_NO_PARTNER] });
+      }
+      return makeStats({
+        overall: { ...BASE_OVERALL, wins: 3, losses: 1, win_rate: 0.75, games_played: 4 },
+        game_history: [GAME_WITH_PARTNER, GAME_NO_PARTNER],
+      });
+    });
+
+    render(<LeagueStatsTab leagueId={1} playerId={42} />, { wrapper: makeWrapper() });
+    expect(await screen.findByText('71.4%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Spring', selected: true })).toBeTruthy();
+    expect(mockGetLeaguePlayerStats).toHaveBeenNthCalledWith(1, 1, 42, spring.id);
+
+    fireEvent.press(screen.getByRole('button', { name: 'All seasons', selected: false }));
+    expect(await screen.findByText('75.0%')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All seasons', selected: true })).toBeTruthy();
+    expect(mockGetLeaguePlayerStats).toHaveBeenNthCalledWith(2, 1, 42, null);
+
+    fireEvent.press(screen.getByTestId('stats-inner-tab-history'));
+    expect(screen.getByTestId(`stats-game-${GAME_WITH_PARTNER.id}`)).toBeTruthy();
+    expect(screen.getByTestId(`stats-game-${GAME_NO_PARTNER.id}`)).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Fall', selected: false }));
+    expect(await screen.findByTestId(`stats-game-${GAME_NO_PARTNER.id}`)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Fall', selected: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All seasons', selected: false })).toBeTruthy();
+    expect(screen.queryByTestId(`stats-game-${GAME_WITH_PARTNER.id}`)).toBeNull();
+    expect(mockGetLeaguePlayerStats).toHaveBeenNthCalledWith(3, 1, 42, fall.id);
+
+    fireEvent.press(screen.getByRole('button', { name: 'Spring', selected: false }));
+    expect(await screen.findByText('No games yet')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('stats-inner-tab-stats'));
+    expect(screen.getByText('71.4%')).toBeTruthy();
+  });
+
+  it('offers All alongside the only season and lets the player recover from a failed All request', async () => {
+    mockGetLeagueSeasons.mockResolvedValue([spring]);
+    mockGetLeaguePlayerStats.mockImplementation(async (_leagueId, _playerId, seasonId) => {
+      if (seasonId === null) throw new Error('Could not load league-wide stats');
+      return springStats;
+    });
+
+    render(<LeagueStatsTab leagueId={1} playerId={42} />, { wrapper: makeWrapper() });
+    expect(await screen.findByRole('button', { name: 'Spring', selected: true })).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'All seasons', selected: false }));
+    expect(await screen.findByText('Failed to load stats')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All seasons', selected: true })).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Spring', selected: false }));
+    expect(await screen.findByText('Beach Kings · Spring')).toBeTruthy();
+  });
+
+  it('keeps the selected filter accessible and lets the player switch while All loads', async () => {
+    mockGetLeagueSeasons.mockResolvedValue([spring]);
+    mockGetLeaguePlayerStats.mockResolvedValueOnce(springStats)
+      .mockReturnValueOnce(new Promise(() => {}))
+      .mockResolvedValue(springStats);
+
+    render(<LeagueStatsTab leagueId={1} playerId={42} />, { wrapper: makeWrapper() });
+    expect(await screen.findByText('Beach Kings · Spring')).toBeTruthy();
+
+    fireEvent.press(screen.getByRole('button', { name: 'All seasons' }));
+    expect(await screen.findByTestId('player-stats-loading')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All seasons', selected: true })).toBeTruthy();
+    expect(screen.queryByText('Beach Kings · Spring')).toBeNull();
+
+    fireEvent.press(screen.getByRole('button', { name: 'Spring' }));
+    expect(await screen.findByText('Beach Kings · Spring')).toBeTruthy();
+  });
+
+  it('shows the all-time view directly when the league has zero seasons', async () => {
+    mockGetLeaguePlayerStats.mockResolvedValue(makeStats({}));
+
+    render(<LeagueStatsTab leagueId={1} playerId={42} />, { wrapper: makeWrapper() });
+    expect(await screen.findByText('Beach Kings · All-time')).toBeTruthy();
+    expect(screen.queryByRole('toolbar', { name: 'Stats season filters' })).toBeNull();
+    expect(mockGetLeaguePlayerStats).toHaveBeenCalledWith(1, 42, null);
+  });
+});
+
 // ---------------------------------------------------------------------------
 // GameHistoryCard — self-slot label
 // ---------------------------------------------------------------------------
