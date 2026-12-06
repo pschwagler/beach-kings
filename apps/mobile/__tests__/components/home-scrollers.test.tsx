@@ -32,9 +32,10 @@ describe('RecentGamesScroll', () => {
     expect(getByText('No games yet')).toBeTruthy();
   });
 
-  it('renders a win card for result "W"', () => {
+  it('renders a win with the date in the group marker and the league in the accessible name', () => {
     const match = {
       id: 1,
+      session_id: 11,
       result: 'W',
       score: '21-18',
       partner: 'Ben',
@@ -43,12 +44,12 @@ describe('RecentGamesScroll', () => {
       date: '2026-04-01',
       league_name: 'South Bay',
     };
-    const { getByText } = render(
-      <RecentGamesScroll matches={[match] as any} />,
-    );
+    const { getByText, getByRole, queryByText } = render(<RecentGamesScroll matches={[match]} />);
     expect(getByText('Win')).toBeTruthy();
     expect(getByText('21-18')).toBeTruthy();
-    expect(getByText('Apr 1 · South Bay')).toBeTruthy();
+    expect(getByRole('header', { name: 'April 1, 2026' })).toBeTruthy();
+    expect(queryByText(/South Bay/)).toBeNull();
+    expect(getByRole('link', { name: /April 1, 2026, South Bay/ })).toBeTruthy();
   });
 
   it('renders a loss card when result is not a win', () => {
@@ -101,7 +102,7 @@ describe('RecentGamesScroll', () => {
     ).toBeTruthy();
   });
 
-  it('caps the number of visible cards at maxItems', () => {
+  it('supports a smaller preview limit', () => {
     const matches = Array.from({ length: 12 }, (_, i) => ({
       id: i + 1,
       session_id: i + 1,
@@ -109,27 +110,46 @@ describe('RecentGamesScroll', () => {
       score: `21-${i}`,
     }));
     const { getAllByLabelText, getByTestId } = render(
-      <RecentGamesScroll matches={matches as any} maxItems={3} />,
+      <RecentGamesScroll matches={matches} maxItems={3} />,
     );
     expect(getAllByLabelText(/^Win/)).toHaveLength(3);
-    expect(getByTestId('recent-games-row').props).toMatchObject({
-      horizontal: true,
-      snapToInterval: 184.5,
-    });
+    expect(getByTestId('recent-games-row').props.horizontal).toBe(true);
   });
 
-  it('displays two recent games side by side without scrolling by default', () => {
-    const matches = Array.from({ length: 3 }, (_, i) => ({
+  it('offers up to eight cards in the horizontal preview', () => {
+    const matches = Array.from({ length: 9 }, (_, i) => ({
       id: i + 1,
       session_id: i + 1,
       result: 'W',
       score: `21-${i}`,
+      date: '2026-04-01',
     }));
     const { getAllByRole, getByTestId } = render(<RecentGamesScroll matches={matches} />);
-    expect(getByTestId('recent-games-row').props.horizontal).toBeUndefined();
+    expect(getByTestId('recent-games-row').props.horizontal).toBe(true);
+    expect(getAllByRole('link')).toHaveLength(8);
+    expect(getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('groups interleaved games by calendar day and keeps undated games at the end', () => {
+    const { getAllByRole } = render(<RecentGamesScroll matches={[
+      { id: 1, session_id: 11, score: '21-18', date: '2026-04-01' },
+      { id: 2, session_id: 12, score: '21-19', date: '2026-04-02' },
+      { id: 3, session_id: 13, score: '21-15', date: '4/1/2026' },
+      { id: 4, session_id: 14, score: '21-17', date: '2026-04-02T11:00:00' },
+      { id: 5, session_id: 15, score: '21-16', date: 'unknown' },
+      { id: 6, session_id: 16, score: '21-14' },
+    ]} />);
+
+    expect(getAllByRole('header').map((header) => header.props.accessibilityLabel)).toEqual([
+      'April 2, 2026', 'April 1, 2026', 'Date unavailable',
+    ]);
     expect(getAllByRole('link').map((card) => card.props.accessibilityLabel)).toEqual([
-      'Win, 21-0, Pickup game',
-      'Win, 21-1, Pickup game',
+      'Pending game, 21-19, Pickup game, April 2, 2026',
+      'Pending game, 21-17, Pickup game, April 2, 2026',
+      'Pending game, 21-18, Pickup game, April 1, 2026',
+      'Pending game, 21-15, Pickup game, April 1, 2026',
+      'Pending game, 21-16, Pickup game',
+      'Pending game, 21-14, Pickup game',
     ]);
   });
 
@@ -234,7 +254,9 @@ it.each([{ fontScale: 2 }, { width: 320 }])(
     useWindowDimensionsSpy.mockReturnValue({ ...defaultDimensions, ...dimensions });
     const { queryByTestId, getAllByRole } = render(
       <>
-        <RecentGamesScroll matches={[{ id: 1, session_id: 11 }, { id: 2, session_id: 12 }]} />
+        <RecentGamesScroll matches={[
+          { id: 1, session_id: 11 }, { id: 2, session_id: 12 }, { id: 3, session_id: 13 },
+        ]} />
         <LeaguesScroll leagues={[{ id: 1, name: 'Indoor' }, { id: 2, name: 'Beach' }] as any} />
       </>,
     );

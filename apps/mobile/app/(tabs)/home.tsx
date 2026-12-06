@@ -250,7 +250,7 @@ export default function HomeScreen(): React.ReactNode {
                   onRetry={() => void matches.refetch()}
                 />
               ) : (
-                <RecentGamesScroll matches={matchesData} maxItems={2} />
+                <RecentGamesScroll matches={matchesData} />
               )}
             </View>
 
