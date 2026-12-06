@@ -191,14 +191,10 @@ test.describe('SessionPlayersModal - Mobile Viewport', () => {
     const dims = await sessionPage.getDrawerScrollAreaDimensions();
     expect(dims.scrollHeight).toBeGreaterThan(dims.clientHeight);
 
-    // Scroll to bottom and verify last player is visible
+    // Scroll to bottom and verify the last player enters the viewport
     await sessionPage.scrollDrawerToBottom();
-    // Small delay for scroll to settle
-    await page.waitForTimeout(300);
-
-    // The last player should now be visible in the viewport
     const lastPlayer = page.locator('.session-players-list-item').last();
-    await expect(lastPlayer).toBeVisible();
+    await expect(lastPlayer).toBeInViewport();
 
     await page.screenshot({ path: 'test-results/mobile-drawer-scrolled.png' });
 

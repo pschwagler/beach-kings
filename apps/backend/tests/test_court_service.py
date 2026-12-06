@@ -23,7 +23,6 @@ from backend.database.models import (
 from backend.services import court_service
 from backend.services import player_data
 from backend.services import user_service
-import bcrypt
 
 
 # ============================================================================
@@ -59,13 +58,12 @@ async def location(db_session, region):
 
 
 @pytest_asyncio.fixture
-async def test_user(db_session):
+async def test_user(db_session, fixture_password_hash):
     """Create a test user."""
-    password_hash = bcrypt.hashpw("test_password".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15559990001",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="court_test@example.com",
     )
     return {"id": user_id, "phone_number": "+15559990001"}
@@ -86,13 +84,12 @@ async def test_player(db_session, test_user, location):
 
 
 @pytest_asyncio.fixture
-async def second_player(db_session, location):
+async def second_player(db_session, location, fixture_password_hash):
     """Create a second player for multi-review tests."""
-    password_hash = bcrypt.hashpw("test_password2".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15559990002",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="court_test2@example.com",
     )
     player = Player(

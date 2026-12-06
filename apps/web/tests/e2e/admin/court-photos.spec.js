@@ -297,6 +297,7 @@ test.describe('Admin Court Photos', () => {
     const page = await context.newPage();
 
     try {
+      await page.clock.install();
       await authenticateAndGoto(page, adminUser, '/admin-view?tab=courts');
 
       const editForm = await expandTestCourtRow(page);
@@ -312,10 +313,7 @@ test.describe('Admin Court Photos', () => {
       await expect(firstDeleteBtn).toHaveClass(/admin-court-photos__delete--confirm/);
       await expect(firstDeleteBtn).toContainText('Confirm?');
 
-      // Wait 3.5s for the auto-reset (timer is 3s)
-      await page.waitForTimeout(3500);
-
-      // Confirm state should have reset — no longer has --confirm class
+      await page.clock.fastForward(3000);
       await expect(firstDeleteBtn).not.toHaveClass(/admin-court-photos__delete--confirm/);
 
       // Both photos should still be present

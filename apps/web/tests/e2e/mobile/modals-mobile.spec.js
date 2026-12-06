@@ -4,6 +4,7 @@ import {
   createPickupSession,
   invitePlayerToSession,
   createTestLeague,
+  waitForAnimation,
 } from '../utils/test-helpers.js';
 import { createApiClient } from '../fixtures/api.js';
 
@@ -16,26 +17,8 @@ import { createApiClient } from '../fixtures/api.js';
  * - clientHeight >= threshold: enough room for at least one content row
  * - Full workflow completion: end-to-end mobile usability
  *
- * All tests wait for slideUpMobile animation (250ms) via openManagePlayersModal
- * or explicit animation-end waits.
+ * Viewport checks run after the modal or drawer finishes animating.
  */
-
-/**
- * Wait for a drawer/modal slide-up animation to finish.
- * Waits a minimum of 350ms (longest animation is 300ms) then confirms
- * the transform has cleared.
- */
-async function waitForAnimation(page, selector) {
-  // Let animation run for at least its full duration
-  await page.waitForTimeout(350);
-  // Then confirm transform cleared
-  await page.waitForFunction((sel) => {
-    const el = document.querySelector(sel);
-    if (!el) return true;
-    const s = window.getComputedStyle(el);
-    return s.transform === 'none' || s.transform === 'matrix(1, 0, 0, 1, 0, 0)';
-  }, selector, { timeout: 2000 }).catch(() => {});
-}
 
 /** Assert element bounding box is within viewport. */
 async function assertInViewport(page, selector) {
@@ -52,6 +35,16 @@ async function assertInViewport(page, selector) {
 // ---------------------------------------------------------------------------
 // AddPlayersModal (league drawer) — reuses .session-players-drawer CSS
 // ---------------------------------------------------------------------------
+async function openLeaguePlayersDrawer(page, leagueId) {
+  await page.goto(`/league/${leagueId}?tab=details`);
+  await expect(page.getByRole('heading', { name: 'League Details', exact: true })).toBeVisible({ timeout: 15000 });
+  const addPlayers = page.getByRole('button', { name: 'Add Players', exact: true });
+  await expect(addPlayers).toBeVisible();
+  await addPlayers.click();
+  await expect(page.getByRole('dialog', { name: 'Add Players to League' })).toBeVisible();
+  await waitForAnimation(page, '.session-players-drawer');
+}
+
 test.describe('AddPlayersModal (League) - Mobile', () => {
   test('drawer opens as bottom sheet and footer visible at 390x844', async ({ authedPage, testUser }) => {
     const page = authedPage;
@@ -61,31 +54,7 @@ test.describe('AddPlayersModal (League) - Mobile', () => {
       name: `Mobile Members ${Date.now()}`,
     });
 
-    await page.goto(`/league/${league.id}?tab=details`);
-    // Wait for details tab or error — skip if league page has backend error
-    const detailsTab = page.locator('[data-testid="details-tab"]');
-    const pageError = page.locator('.error-message, .league-error, [role="alert"]');
-    await Promise.race([
-      detailsTab.waitFor({ state: 'visible', timeout: 15000 }),
-      pageError.waitFor({ state: 'visible', timeout: 15000 }),
-    ]).catch(() => {});
-    if (await pageError.isVisible().catch(() => false)) {
-      test.skip();
-      return;
-    }
-
-    // Click "Add Players"
-    const addBtn = page.locator('.league-players-section .league-text-button');
-    if (!await addBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-      test.skip();
-      return;
-    }
-    await addBtn.click();
-
-    // Drawer should open
-    const drawer = page.locator('.session-players-drawer');
-    await expect(drawer).toBeVisible({ timeout: 5000 });
-    await waitForAnimation(page, '.session-players-drawer');
+    await openLeaguePlayersDrawer(page, league.id);
 
     // Footer buttons should be within viewport
     await assertInViewport(page, '.session-players-drawer-actions');
@@ -101,28 +70,7 @@ test.describe('AddPlayersModal (League) - Mobile', () => {
       name: `Mobile SE ${Date.now()}`,
     });
 
-    await page.goto(`/league/${league.id}?tab=details`);
-    const detailsTab = page.locator('[data-testid="details-tab"]');
-    const pageError = page.locator('.error-message, .league-error, [role="alert"]');
-    await Promise.race([
-      detailsTab.waitFor({ state: 'visible', timeout: 15000 }),
-      pageError.waitFor({ state: 'visible', timeout: 15000 }),
-    ]).catch(() => {});
-    if (await pageError.isVisible().catch(() => false)) {
-      test.skip();
-      return;
-    }
-
-    const addBtn = page.locator('.league-players-section .league-text-button');
-    if (!await addBtn.isVisible({ timeout: 5000 }).catch(() => false)) {
-      test.skip();
-      return;
-    }
-    await addBtn.click();
-
-    const drawer = page.locator('.session-players-drawer');
-    await expect(drawer).toBeVisible({ timeout: 5000 });
-    await waitForAnimation(page, '.session-players-drawer');
+    await openLeaguePlayersDrawer(page, league.id);
 
     // Search input should be reachable
     const searchInput = page.locator('#player-search');
@@ -265,50 +213,16 @@ test.describe('ConfirmationModal - Mobile', () => {
 // PlayerDetailsPanel (drawer) — full-screen takeover on mobile
 // ---------------------------------------------------------------------------
 test.describe('PlayerDetailsPanel - Mobile', () => {
-  test('player details drawer covers screen and close button visible', async ({ authedPage, testUser }) => {
-    const page = authedPage;
-    const sessionPage = new SessionPage(page);
+  test('league player details drawer covers the screen and can be closed', async ({
+    authedPage: page, sessionWithMatches,
+  }) => {
+    const { leagueId, playerNames } = sessionWithMatches;
     await page.setViewportSize({ width: 390, height: 844 });
-
-    // Create a session with players so we can click a player name
-    const api = createApiClient(testUser.token);
-    const ts = Date.now();
-    const pIds = [];
-    const pNames = [];
-    for (let i = 0; i < 4; i++) {
-      const name = `Details${i} ${ts}`;
-      const r = await api.post('/api/players', { name });
-      pIds.push(r.data.player_id);
-      pNames.push(name);
-    }
-    const session = await createPickupSession(testUser.token, { name: `Details Mobile ${ts}` });
-    for (const id of pIds) await invitePlayerToSession(testUser.token, session.id, id);
-
-    // Add a match so player names show in match cards
-    await api.post('/api/matches', {
-      session_id: session.id,
-      team1_player1_id: pIds[0],
-      team1_player2_id: pIds[1],
-      team2_player1_id: pIds[2],
-      team2_player2_id: pIds[3],
-      team1_score: 21,
-      team2_score: 18,
-    });
-
-    await sessionPage.goto(session.code);
-    await sessionPage.waitForReady();
-
-    // Click a player name in a match card to open PlayerDetails
-    const playerLink = page.locator('.match-card .player-name, .match-card-player-name').first();
-    // Player details drawer may not be available on all match card layouts
-    // Skip if no clickable player name is found
-    const isVisible = await playerLink.isVisible().catch(() => false);
-    if (!isVisible) {
-      test.skip();
-      return;
-    }
-
-    await playerLink.click();
+    await page.goto(`/league/${leagueId}?tab=matches`);
+    // The league Games tab opens the full drawer, while pickup matches use a popover.
+    const player = page.getByTestId('match-card').getByText(playerNames[0], { exact: true }).first();
+    await expect(player).toBeVisible();
+    await player.click();
 
     // Player details panel should appear
     const panel = page.locator('.player-details');
@@ -316,7 +230,7 @@ test.describe('PlayerDetailsPanel - Mobile', () => {
     await waitForAnimation(page, '.player-details');
 
     // Close button should be visible and in viewport
-    const closeBtn = page.locator('.player-details-close-btn');
+    const closeBtn = panel.getByRole('button', { name: 'Close player details' });
     await expect(closeBtn).toBeVisible();
     await assertInViewport(page, '.player-details-close-btn');
 

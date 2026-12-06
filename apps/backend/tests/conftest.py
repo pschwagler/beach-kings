@@ -9,6 +9,7 @@ the development or production database when environment variables are missing
 or misconfigured.
 """
 
+import asyncio
 import os
 
 # This must be set before importing backend.database.db so its shared engine is
@@ -17,6 +18,7 @@ os.environ.setdefault("ENV", "test")
 
 from unittest.mock import AsyncMock
 
+import bcrypt
 import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
@@ -70,6 +72,12 @@ def _resolve_test_database_url() -> str:
 # Test database configuration — validated at import time so pytest fails
 # immediately with a clear message rather than silently hitting the wrong DB.
 TEST_DATABASE_URL = _resolve_test_database_url()
+
+
+@pytest.fixture(scope="session")
+def fixture_password_hash() -> str:
+    """Share one valid bcrypt hash across tests that only need a user row."""
+    return bcrypt.hashpw(b"fixture-password", bcrypt.gensalt()).decode()
 
 
 async def _patch_missing_columns(conn):
@@ -409,12 +417,10 @@ async def _patch_missing_columns(conn):
             )
 
 
-@pytest_asyncio.fixture(scope="function")
-async def test_engine():
-    """Create a test database engine for the entire test session."""
+def _create_test_engine():
     # Use NullPool to avoid connection reuse issues across event loops
     # This is slower but prevents "Future attached to different loop" errors
-    engine = create_async_engine(
+    return create_async_engine(
         TEST_DATABASE_URL,
         echo=False,
         poolclass=NullPool,  # No connection pooling - each operation gets a new connection
@@ -432,17 +438,28 @@ async def test_engine():
         },
     )
 
-    # Create all tables
-    async with engine.begin() as conn:
-        # Ensure models are imported so Base.metadata includes all tables
-        from backend.database import models  # noqa: F401
 
-        # Patch: add new columns to existing tables that create_all won't alter.
-        # create_all creates missing tables but doesn't add columns to existing
-        # ones from persistent test volumes — we add them manually first.
-        await _patch_missing_columns(conn)
+@pytest.fixture(scope="session")
+def prepare_test_schema():
+    """Initialize the schema once for the database used by this pytest run."""
 
-        await conn.run_sync(Base.metadata.create_all)
+    async def initialize():
+        engine = _create_test_engine()
+        try:
+            async with engine.begin() as conn:
+                # create_all cannot update tables from a persistent test volume.
+                await _patch_missing_columns(conn)
+                await conn.run_sync(Base.metadata.create_all)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(initialize())
+
+
+@pytest_asyncio.fixture(scope="function")
+async def test_engine(prepare_test_schema):
+    """Create a database engine and session factory for one test."""
+    engine = _create_test_engine()
 
     # Monkey-patch AsyncSessionLocal to use the test engine
     # This ensures that code using db.AsyncSessionLocal() (like stats_queue._run_calculation)

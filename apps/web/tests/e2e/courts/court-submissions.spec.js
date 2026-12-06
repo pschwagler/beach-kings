@@ -101,13 +101,10 @@ test.describe('Court Submissions', () => {
     // Try to submit with empty required fields
     await page.getByRole('button', { name: 'Submit Court' }).click();
 
-    // Form should still be visible (submission blocked by validation)
-    await expect(form).toBeVisible();
-
-    // The form uses HTML required attributes, so browser validation will trigger.
-    // Alternatively, if JS validation fires first, we check for the error message.
-    // Either way, the form should not close.
-    await page.waitForTimeout(1000);
+    // Native constraint validation focuses the first missing required field.
+    const nameInput = form.getByPlaceholder('e.g., Manhattan Beach Courts');
+    await expect(nameInput).toBeFocused();
+    expect(await nameInput.evaluate(input => input.validity.valueMissing)).toBe(true);
     await expect(form).toBeVisible();
   });
 });

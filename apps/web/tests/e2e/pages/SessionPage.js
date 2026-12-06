@@ -1,4 +1,6 @@
+import { expect } from '@playwright/test';
 import { BasePage } from './BasePage.js';
+import { waitForAnimation } from '../utils/test-helpers.js';
 
 /**
  * Page Object Model for Session Page (pickup/non-league sessions)
@@ -131,17 +133,7 @@ export class SessionPage extends BasePage {
       });
       await this.page.waitForSelector(this.selectors.playersModal, { state: 'visible', timeout: 5000 });
     }
-    // Wait for slideUpMobile animation to complete (250ms) before interacting
-    await this.page.evaluate(() => new Promise(resolve => {
-      const drawer = document.querySelector('.session-players-drawer');
-      if (!drawer) { resolve(); return; }
-      const handler = () => { drawer.removeEventListener('animationend', handler); resolve(); };
-      const s = window.getComputedStyle(drawer);
-      if (s.animationName === 'none' || s.transform === 'none') { resolve(); return; }
-      drawer.addEventListener('animationend', handler);
-      // Fallback timeout in case animationend doesn't fire
-      setTimeout(resolve, 400);
-    }));
+    await waitForAnimation(this.page, this.selectors.playersModal);
   }
 
   /**
@@ -236,18 +228,23 @@ export class SessionPage extends BasePage {
    */
   async fillMatchForm({ team1Player1, team1Player2, team2Player1, team2Player2, team1Score, team2Score }) {
     const modal = this.page.locator('[data-testid="add-match-modal"]');
-    const playerInputs = await modal.locator('.player-dropdown-input').all();
+    const playerInputs = modal.getByRole('combobox');
     const playerNames = [team1Player1, team1Player2, team2Player1, team2Player2];
 
-    for (let i = 0; i < Math.min(playerInputs.length, playerNames.length); i++) {
-      await playerInputs[i].click();
-      await playerInputs[i].fill(playerNames[i]);
-      await this.page.waitForTimeout(400);
-      // Click the matching dropdown option (portaled to body)
-      const option = this.page.locator(`[data-testid="player-dropdown-option"]:has-text("${playerNames[i]}")`).first();
+    for (const [index, playerName] of playerNames.entries()) {
+      const input = playerInputs.nth(index);
+      await input.click();
+      await input.fill(playerName);
+      const option = this.page.getByTestId('player-dropdown-option').filter({ hasText: playerName }).first();
       await option.click();
+
+      // Wait for automatic focus before dismissing the next field's dropdown.
+      const nextInput = index + 1 < playerNames.length
+        ? playerInputs.nth(index + 1)
+        : modal.getByTestId('team-1-score-digit-1');
+      await expect(nextInput).toBeFocused();
       await modal.getByRole('heading', { level: 2 }).click();
-      await this.page.waitForTimeout(200);
+      await expect(this.page.getByRole('listbox')).toBeHidden();
     }
 
     // Fill scores using ScoreCardInput digit inputs

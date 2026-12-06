@@ -10,7 +10,6 @@ import { test, expect } from '../fixtures/test-fixtures.js';
 /**
  * Inject auth tokens, navigate to admin courts tab, and wait for the
  * initial courts list to finish loading (table with rows or "No courts" text).
- * Retries via Refresh button and full page reload if needed.
  */
 async function gotoAdminCourts(page, user) {
   await page.goto('/');
@@ -29,31 +28,9 @@ async function gotoAdminCourts(page, user) {
   // Court operations opens on the decision queue; these tests exercise the directory.
   await page.getByRole('tab', { name: /Court directory/ }).click();
 
-  // Wait for the courts panel to finish loading (either table rows or empty text)
-  await page.locator('.admin-courts-row--clickable, :text("No courts match these filters")')
-    .first().waitFor({ timeout: 20000 });
-
-  // If the initial load returned 0 (race with parallel admin fixture teardowns),
-  // retry: first via Refresh button, then full page reload as last resort
-  for (let retry = 0; retry < 3; retry++) {
-    if (await page.locator('.admin-courts-row--clickable').first().isVisible()) break;
-
-    if (retry < 2) {
-      // Try clicking the Refresh button
-      const refreshBtn = page.locator('.admin-refresh-btn');
-      if (await refreshBtn.isVisible()) {
-        await page.waitForTimeout(500);
-        await refreshBtn.click();
-      }
-    } else {
-      // Last resort: full page reload
-      await page.waitForTimeout(1000);
-      await page.reload({ waitUntil: 'networkidle' });
-    }
-
-    await page.locator('.admin-courts-row--clickable, :text("No courts match these filters")')
-      .first().waitFor({ timeout: 10000 });
-  }
+  const firstRow = page.locator('.admin-courts-row--clickable').first();
+  const empty = page.getByText('No courts match these filters', { exact: true });
+  await expect(firstRow.or(empty)).toBeVisible({ timeout: 20000 });
 }
 
 test.describe('Admin Courts Tab', () => {

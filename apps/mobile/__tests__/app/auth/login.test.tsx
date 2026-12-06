@@ -130,11 +130,11 @@ describe('LoginScreen', () => {
     expect(await findByText('Continue with Apple')).toBeTruthy();
   });
 
-  it('calls login with email params on Log In press', async () => {
+  it('submits the trimmed email and original password', async () => {
     mockLogin.mockResolvedValueOnce(undefined);
     const result = render(<LoginScreen />);
 
-    fireEvent.changeText(result.getByPlaceholderText('Email'), 'test@example.com');
+    fireEvent.changeText(result.getByPlaceholderText('Email'), '  test@example.com  ');
     fireEvent.changeText(result.getByPlaceholderText('Password'), 'password123');
     fireEvent.press(getLogInButton(result));
 
@@ -248,9 +248,32 @@ describe('LoginScreen', () => {
     expect(mockLogin).not.toHaveBeenCalled();
   });
 
+  it('requires a password even when the email is valid', async () => {
+    const result = render(<LoginScreen />);
+    fireEvent.changeText(result.getByPlaceholderText('Email'), 'test@example.com');
+    fireEvent.press(getLogInButton(result));
+
+    expect(await result.findByText('Password must be at least 8 characters.')).toBeTruthy();
+    expect(mockLogin).not.toHaveBeenCalled();
+  });
+
+  it('shows an inline connection error when login throws', async () => {
+    mockLogin.mockRejectedValueOnce(new Error('network error'));
+    const result = render(<LoginScreen />);
+
+    fireEvent.changeText(result.getByPlaceholderText('Email'), 'test@example.com');
+    fireEvent.changeText(result.getByPlaceholderText('Password'), 'password123');
+    fireEvent.press(getLogInButton(result));
+
+    expect(await result.findByText(
+      'Couldn’t log in right now. Check your connection and try again.',
+    )).toBeTruthy();
+  });
+
   it('renders "Sign Up" link for new users', () => {
     const { getByText } = render(<LoginScreen />);
     expect(getByText('Sign Up')).toBeTruthy();
+    expect(getByText("Don't have an account?")).toBeTruthy();
   });
 
   it('does NOT call hapticError on successful login', async () => {

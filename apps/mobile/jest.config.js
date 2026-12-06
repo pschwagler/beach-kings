@@ -1,5 +1,8 @@
 module.exports = {
   preset: 'jest-expo',
+  // Each worker loads the React Native runtime and transforms Expo modules.
+  // Bound concurrent workers so screen tests can settle when web tests run too.
+  maxWorkers: 3,
   setupFilesAfterEnv: ['./jest.setup.js'],
   transformIgnorePatterns: [
     'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|standard-navigation|@sentry/|native-base|react-native-svg|nativewind|supercluster|kdbush|query-string|decode-uri-component|filter-obj|split-on-first)',

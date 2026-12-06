@@ -167,7 +167,8 @@ test.describe('Profile Completion Modal', () => {
     await modal.locator('button.auth-modal__submit').click();
     await expect(modal).toBeHidden({ timeout: 15000 });
 
-    // Reload the page
+    // Reload with a controllable clock for the delayed onboarding prompt.
+    await page.clock.install();
     const authMePromise = page.waitForResponse(
       resp => resp.url().includes('/api/auth/me'),
       { timeout: 15000 },
@@ -175,13 +176,14 @@ test.describe('Profile Completion Modal', () => {
     await page.reload();
     await authMePromise;
 
-    // Modal should NOT reappear — profile is complete
-    await expect(page.getByRole('navigation', { name: 'Site navigation' })).toBeVisible({ timeout: 15000 });
-    await page.waitForTimeout(2000); // wait past the 500ms modal delay
+    // Auth initialization loads the player before rendering the signed-in tabs.
+    const profileTab = page.getByTestId('profile-tab');
+    await expect(profileTab).toBeVisible({ timeout: 15000 });
+    await page.clock.runFor(600);
     await expect(modal).toBeHidden();
 
     // Navigate to profile tab to verify saved data
-    await page.click('[data-testid="profile-tab"]');
+    await profileTab.click();
     await page.waitForSelector('.profile-page__form', { timeout: 15000 });
 
     // Check saved values

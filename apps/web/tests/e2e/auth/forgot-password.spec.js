@@ -148,27 +148,10 @@ test.describe('Forgot Password Flow', () => {
     // Click "Forgot password?" link
     await authPage.clickForgotPassword();
 
-    // Fill invalid phone number
-    await authPage.fillPhoneNumber('(123) 456-7890');
-
-    // Wait for reset password response (should be 400 or 404)
-    const resetResponsePromise = page.waitForResponse(
-      response => response.url().includes('/api/auth/reset-password'),
-      { timeout: 10000 }
-    );
-
-    // Submit form
+    await page.getByRole('radio', { name: 'Phone number' }).check();
+    await page.locator('input.phone-input__input').fill('555');
     await authPage.submit();
-    
-    // Wait for response
-    const resetResponse = await resetResponsePromise;
-    const status = resetResponse.status();
-    
-    // Should get error for invalid/non-existent phone
-    expect(status).toBeGreaterThanOrEqual(400);
 
-    // Verify error is shown
-    await page.waitForTimeout(1000);
-    expect(await authPage.hasError()).toBeTruthy();
+    await expect(page.getByText('Please enter a valid phone number', { exact: true })).toBeVisible();
   });
 });
