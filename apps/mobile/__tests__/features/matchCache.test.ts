@@ -95,10 +95,11 @@ describe('game mutation cache reconciliation', () => {
     const opponent = { opponent_id: 8, second_opponent_id: null };
     const matchup = statsKeys.partner(7, 4, filters);
     const games = statsKeys.partnerGames(7, 4, opponent, filters);
+    const sharedHistory = statsKeys.sharedHistory(7, 'opponent', 8, filters);
     const anotherAccount = statsKeys.partnerGames(9, 4, opponent, filters);
     const windowedStats = statsKeys.my(7, filters);
     const aggregateStats = statsKeys.my(7);
-    for (const key of [matchup, games, anotherAccount, windowedStats, aggregateStats]) {
+    for (const key of [matchup, games, sharedHistory, anotherAccount, windowedStats, aggregateStats]) {
       queryClient.setQueryData(key, 'cached');
     }
 
@@ -106,6 +107,7 @@ describe('game mutation cache reconciliation', () => {
 
     expect(queryClient.getQueryState(matchup)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(games)?.isInvalidated).toBe(true);
+    expect(queryClient.getQueryState(sharedHistory)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(anotherAccount)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryState(windowedStats)?.isInvalidated).toBe(true);
     expect(queryClient.getQueryState(aggregateStats)?.isInvalidated).toBe(false);

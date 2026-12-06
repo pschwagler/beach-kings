@@ -14,8 +14,8 @@
  */
 
 import React from 'react';
-import { render as renderTestingLibrary, screen, fireEvent, waitFor } from '@testing-library/react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, render as renderTestingLibrary, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { statsKeys } from '@/features/stats';
 
@@ -29,11 +29,13 @@ function render(
   ui: React.ReactElement,
   client = makeClient(),
 ): ReturnType<typeof renderTestingLibrary> {
-  return renderTestingLibrary(
-    <QueryClientProvider client={client}>
-      <ThemeProvider>{ui}</ThemeProvider>
-    </QueryClientProvider>,
-  );
+  return renderTestingLibrary(ui, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={client}>
+        <ThemeProvider>{children}</ThemeProvider>
+      </QueryClientProvider>
+    ),
+  });
 }
 
 jest.mock('nativewind', () => ({
@@ -47,6 +49,7 @@ jest.mock('nativewind', () => ({
 
 const mockPush = jest.fn();
 const mockBack = jest.fn();
+const mockSetParams = jest.fn();
 const mockLocalSearchParams = jest.fn();
 const useWindowDimensionsSpy = jest.spyOn(require('react-native'), 'useWindowDimensions');
 
@@ -55,7 +58,7 @@ jest.mock('expo-router', () => {
   const { View } = require('react-native');
   return {
     useFocusEffect: jest.fn(),
-    useRouter: () => ({ push: mockPush, back: mockBack, replace: jest.fn() }),
+    useRouter: () => ({ push: mockPush, back: mockBack, setParams: mockSetParams, replace: jest.fn() }),
     Redirect: ({ href }: { href: string }) => <View testID={`redirect-${href}`} />,
     useLocalSearchParams: () => mockLocalSearchParams(),
     useSegments: () => [],
@@ -128,6 +131,10 @@ jest.mock('@/utils/haptics', () => ({
 const mockGetMyStats = jest.fn();
 const mockGetMyStatsPartnerMatchups = jest.fn();
 const mockGetMyStatsPartnerGames = jest.fn();
+const mockGetMyStatsSharedHistory = jest.fn();
+const mockGetPublicPlayer = jest.fn();
+const mockBatchFriendStatus = jest.fn();
+const mockGetInteractionCapabilities = jest.fn();
 
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 7 }, isAuthenticated: true }),
@@ -138,6 +145,12 @@ jest.mock('@/lib/api', () => ({
     getMyStats: (...args: unknown[]) => mockGetMyStats(...args),
     getMyStatsPartnerMatchups: (...args: unknown[]) => mockGetMyStatsPartnerMatchups(...args),
     getMyStatsPartnerGames: (...args: unknown[]) => mockGetMyStatsPartnerGames(...args),
+    getMyStatsSharedHistory: (...args: unknown[]) => mockGetMyStatsSharedHistory(...args),
+    getPublicPlayer: (...args: unknown[]) => mockGetPublicPlayer(...args),
+    getMutualFriends: jest.fn().mockResolvedValue([]),
+    getPlayerLeagues: jest.fn().mockResolvedValue([]),
+    batchFriendStatus: (...args: unknown[]) => mockBatchFriendStatus(...args),
+    getInteractionCapabilities: (...args: unknown[]) => mockGetInteractionCapabilities(...args),
   },
 }));
 
@@ -149,6 +162,7 @@ jest.mock('@/components/ui/icons', () => {
     ChevronRightIcon: makeIcon('ChevronRightIcon'),
     ChevronLeftIcon: makeIcon('ChevronLeftIcon'),
     ArrowLeftIcon: makeIcon('ArrowLeftIcon'),
+    UsersIcon: makeIcon('UsersIcon'),
   };
 });
 
@@ -158,6 +172,7 @@ jest.mock('@/components/ui/icons', () => {
 
 import MyStatsScreen from '../../../../app/(stack)/my-stats';
 import PartnerMatchupsRoute from '../../../../app/(stack)/my-stats/partner/[id]';
+import SharedStatsRoute from '../../../../app/(stack)/my-stats/shared/[id]';
 import PartnerMatchupGamesRoute from '../../../../app/(stack)/my-stats/partner/[id]/games';
 
 // ---------------------------------------------------------------------------
@@ -646,11 +661,15 @@ describe('MyStatsScreen — breakdown table', () => {
     expect(playerRows()).toEqual(['breakdown-row-11']);
   });
 
-  it('opens a partner’s matchups with the selected time range', async () => {
+  it.each([
+    ['partner', '10'], ['opponent', '20'],
+  ])('opens %s stats at All time and leaves the breakdown range selected', async (relationship, id) => {
     render(<MyStatsScreen />);
     fireEvent.press(await screen.findByTestId('time-chip-90d'));
-    fireEvent.press(await screen.findByTestId('breakdown-row-10'));
-    expect(mockPush).toHaveBeenCalledWith('/(stack)/my-stats/partner/10?days=90');
+    if (relationship === 'opponent') fireEvent.press(await screen.findByTestId('toggle-opponents'));
+    fireEvent.press(await screen.findByTestId(`breakdown-row-${id}`));
+    expect(mockPush).toHaveBeenCalledWith(`/(stack)/my-stats/shared/${id}?relationship=${relationship}`);
+    expect(screen.getByTestId('time-chip-90d')).toHaveAccessibilityState({ selected: true });
   });
 
   it('shows ties separately in the relationship breakdown when present', async () => {
@@ -665,6 +684,284 @@ describe('MyStatsScreen — breakdown table', () => {
       'accessibilityLabel',
       'Caroline Gulla, 4 games, 2 wins, 1 loss, 1 tie, 50% win rate',
     );
+  });
+});
+
+describe('Shared stats', () => {
+  const player = { player_id: 10, name: 'River Rally' };
+  const teammate = { player_id: 11, name: 'Cove Volley' };
+  const history = {
+    player,
+    record: { wins: 1, losses: 1, ties: 0, games_played: 2, win_rate: 50 },
+    has_hidden_games: true,
+    games: [{
+      id: 32, session_date: '2026-11-25', my_score: 18, opponent_score: 21, result: 'L',
+      opponents: [player], teammate,
+    }],
+    next_cursor: null,
+  };
+  const emptyHistory = {
+    ...history,
+    record: { wins: 0, losses: 0, ties: 0, games_played: 0, win_rate: 0 },
+    has_hidden_games: false,
+    games: [],
+  };
+
+  beforeEach(() => {
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '30', leagueId: '2', relationship: 'opponent' });
+    mockGetMyStatsSharedHistory.mockReset().mockResolvedValue(history);
+    mockGetPublicPlayer.mockResolvedValue({ id: 10, is_placeholder: false, game_history_visible: false });
+    mockBatchFriendStatus.mockResolvedValue({ relationships: { 10: { status: 'none', request_id: null } } });
+    mockGetInteractionCapabilities.mockResolvedValue({
+      capabilities: { 10: { actions: { friend_request: true, direct_message: true } } },
+    });
+  });
+
+  it('shows scoped opponent stats and opens the profile from the player identity', async () => {
+    render(<SharedStatsRoute />);
+    expect(await screen.findByRole('header', { name: 'You vs River Rally' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Past 30 days' })).toHaveAccessibilityState({ selected: true });
+    expect(screen.getByText('1W · 1L')).toBeTruthy();
+    expect(screen.getByText('18-21')).toBeTruthy();
+    expect(screen.getByText('You & Cove Volley')).toBeTruthy();
+    expect(screen.getByText(/their details are unavailable/)).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenCalledWith('opponent', 10, {
+      league_id: 2, days: 30, before_date: undefined, before_id: undefined,
+    }, expect.anything());
+    fireEvent.press(await screen.findByRole('button', { name: 'View River Rally’s profile' }));
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/player/10');
+    expect(screen.queryByRole('button', { name: 'Add Friend' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explore Matchups' })).toBeNull();
+  });
+
+  it('uses the intentionally linked custom range until the user selects a preset', async () => {
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '12', leagueId: '2', relationship: 'opponent' });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('Past 12 days')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'All time' })).toHaveAccessibilityState({ selected: false });
+    expect(mockGetMyStatsSharedHistory).toHaveBeenCalledWith('opponent', 10, expect.objectContaining({ days: 12 }), expect.anything());
+    fireEvent.press(screen.getByRole('tab', { name: 'All time' }));
+    expect(mockSetParams).toHaveBeenCalledWith({ days: undefined });
+  });
+
+  it('uses All time for an out-of-bounds link rather than sending an invalid query', async () => {
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '3651', relationship: 'opponent' });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'All time' })).toHaveAccessibilityState({ selected: true });
+    expect(mockGetMyStatsSharedHistory).toHaveBeenCalledWith('opponent', 10, expect.objectContaining({ days: null }), expect.anything());
+  });
+
+  it.each(['partner', 'opponent'])('switches %s stats across ranges and retains the picker in an empty range', async (relationship) => {
+    mockLocalSearchParams.mockReturnValue({ id: '10', leagueId: '2', relationship });
+    mockGetMyStatsSharedHistory.mockImplementation(async (_relationship, _playerId, filters) => {
+      if (filters.days === 90) return emptyHistory;
+      if (filters.days === 30) return history;
+      return {
+        ...history,
+        record: { wins: 2, losses: 1, ties: 0, games_played: 3, win_rate: 66.7 },
+        has_hidden_games: false,
+        games: [{ ...history.games[0], my_score: 21, opponent_score: 9, result: 'W' }],
+      };
+    });
+
+    const { rerender } = render(<SharedStatsRoute />);
+    expect(await screen.findByText('21-9')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'All time' })).toHaveAccessibilityState({ selected: true });
+
+    fireEvent.press(screen.getByRole('tab', { name: 'Past 90 days' }));
+    expect(mockSetParams).toHaveBeenCalledWith({ days: '90' });
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '90', leagueId: '2', relationship });
+    rerender(<SharedStatsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+    expect(screen.queryByText('21-9')).toBeNull();
+
+    fireEvent.press(screen.getByRole('tab', { name: 'Past 30 days' }));
+    expect(mockSetParams).toHaveBeenCalledWith({ days: '30' });
+    mockLocalSearchParams.mockReturnValue({ id: '10', days: '30', leagueId: '2', relationship });
+    rerender(<SharedStatsRoute />);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(screen.queryByText('21-9')).toBeNull();
+    expect(screen.getByText('1W · 1L')).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      relationship, 10, expect.objectContaining({ days: 30, league_id: 2 }), expect.anything(),
+    );
+
+    if (relationship === 'partner') {
+      fireEvent.press(screen.getByRole('button', { name: 'Explore Matchups' }));
+      expect(mockPush).toHaveBeenCalledWith('/(stack)/my-stats/partner/10?days=30&leagueId=2');
+    }
+    fireEvent.press(screen.getByRole('tab', { name: 'Past year' }));
+    expect(mockSetParams).toHaveBeenCalledWith({ days: '365' });
+  });
+
+  it('shows aggregate results when all individual game details in a range are restricted', async () => {
+    mockGetMyStatsSharedHistory.mockResolvedValue({ ...history, games: [] });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('No game details available')).toBeTruthy();
+    expect(screen.getByText('1W · 1L')).toBeTruthy();
+    expect(screen.getByText(/their details are unavailable/)).toBeTruthy();
+    expect(screen.getByRole('tab', { name: 'Past 30 days' })).toHaveAccessibilityState({ selected: true });
+  });
+
+  it('keeps the eligible profile reachable in an empty range', async () => {
+    mockGetMyStatsSharedHistory.mockResolvedValue(emptyHistory);
+    mockGetPublicPlayer.mockResolvedValue({ id: 10, full_name: 'River Rally' });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+    fireEvent.press(await screen.findByRole('button', { name: 'View River Rally’s profile' }));
+    expect(mockPush).toHaveBeenCalledWith('/(stack)/player/10');
+    expect(screen.queryByText('1W · 1L')).toBeNull();
+  });
+
+  it('refreshes an empty range and renders newly available results in that scope', async () => {
+    mockGetMyStatsSharedHistory.mockResolvedValueOnce(emptyHistory).mockResolvedValueOnce(history);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+    await act(async () => fireEvent(screen.getByLabelText('Refresh shared stats and games'), 'accessibilityTap'));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ days: 30, league_id: 2, before_id: undefined }), expect.anything(),
+    );
+  });
+
+  it('keeps the known active player name plain when the all-time range is empty and the profile is unavailable', async () => {
+    mockLocalSearchParams.mockReturnValue({ id: '10', relationship: 'partner' });
+    mockGetMyStatsSharedHistory.mockResolvedValue(emptyHistory);
+    mockGetPublicPlayer.mockRejectedValue({ response: { status: 404 } });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByRole('header', { name: 'You and River Rally' })).toBeTruthy();
+    expect(screen.getByText(/All time shows ranked games/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'View River Rally’s profile' })).toBeNull();
+  });
+
+  it('does not look up a profile when the scoped history does not identify an active peer', async () => {
+    mockGetMyStatsSharedHistory.mockResolvedValue(null);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('No shared games')).toBeTruthy();
+    expect(mockGetPublicPlayer).not.toHaveBeenCalled();
+    expect(screen.queryByText('River Rally')).toBeNull();
+  });
+
+  it('discards older details when a later page reports changed visibility', async () => {
+    const cursor = { id: 32, session_date: '2026-11-25' };
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({
+        ...history,
+        has_hidden_games: false,
+        games: [{ ...history.games[0], my_score: 21, opponent_score: 2, result: 'W' }],
+        next_cursor: cursor,
+      })
+      .mockResolvedValueOnce({ ...history, games: [] })
+      .mockResolvedValueOnce(history);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('21-2')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(screen.queryByText('21-2')).toBeNull();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenNthCalledWith(
+      2, 'opponent', 10, expect.objectContaining({ before_id: 32 }), expect.anything(),
+    );
+    expect(mockGetMyStatsSharedHistory).toHaveBeenNthCalledWith(
+      3, 'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
+    );
+  });
+
+  it('restarts at the first page when wins and losses change without changing the game count', async () => {
+    const corrected = { ...history, record: { ...history.record, wins: 2, losses: 0, win_rate: 100 } };
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({ ...history, next_cursor: { id: 32, session_date: '2026-11-25' } })
+      .mockResolvedValueOnce({ ...corrected, games: [] })
+      .mockResolvedValueOnce(corrected);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('1W · 1L')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('2W · 0L')).toBeTruthy();
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
+    );
+  });
+
+  it('cancels a pending next page and starts a new first-page request on refresh', async () => {
+    let pendingSignal: AbortSignal | undefined;
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({ ...history, next_cursor: { id: 32, session_date: '2026-11-25' } })
+      .mockImplementationOnce((_relationship, _playerId, _filters, request) => {
+        pendingSignal = request.signal;
+        return new Promise(() => undefined);
+      })
+      .mockResolvedValueOnce(history);
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    await waitFor(() => expect(pendingSignal).toBeDefined());
+    await act(async () => fireEvent(screen.getByLabelText('Refresh shared stats and games'), 'accessibilityTap'));
+    await waitFor(() => expect(mockGetMyStatsSharedHistory).toHaveBeenCalledTimes(3));
+    expect(pendingSignal?.aborted).toBe(true);
+    expect(mockGetMyStatsSharedHistory).toHaveBeenLastCalledWith(
+      'opponent', 10, expect.objectContaining({ before_id: undefined }), expect.anything(),
+    );
+    expect(await screen.findByText('18-21')).toBeTruthy();
+  });
+
+  it.each(['failed', 'paused'])('hides older scores when a background refresh gets fresh visibility then becomes %s', async (state) => {
+    const cursor = { id: 32, session_date: '2026-11-25' };
+    const stale = { ...history, has_hidden_games: false };
+    const queryKey = statsKeys.sharedHistory(7, 'opponent', 10, { days: 30, league_id: 2 });
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({
+        ...stale, next_cursor: cursor, games: [{ ...history.games[0], my_score: 21, opponent_score: 2, result: 'W' }],
+      })
+      .mockResolvedValueOnce({ ...stale, games: [{ ...history.games[0], id: 31 }] })
+      .mockResolvedValueOnce({ ...history, next_cursor: cursor })
+      .mockImplementationOnce(async () => {
+        if (state === 'paused') onlineManager.setOnline(false);
+        throw new Error('The second page is offline');
+      })
+      .mockResolvedValueOnce(history);
+    const client = makeClient();
+    if (state === 'paused') client.setQueryDefaults(queryKey, { retry: 1, retryDelay: 0 });
+    render(<SharedStatsRoute />, client);
+    expect(await screen.findByText('21-2')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    try {
+      act(() => { void client.invalidateQueries({ queryKey }); });
+      expect(await screen.findByText('Could not load shared stats')).toBeTruthy();
+      if (state === 'paused') expect(client.getQueryState(queryKey)?.fetchStatus).toBe('paused');
+      expect(screen.queryByText('21-2')).toBeNull();
+    } finally {
+      await act(async () => onlineManager.setOnline(true));
+    }
+    if (state === 'failed') fireEvent.press(await screen.findByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    expect(screen.queryByText('21-2')).toBeNull();
+  });
+
+  it.each([
+    ['friend', 'Friends'], ['pending_incoming', 'Request received'], ['pending_outgoing', 'Request sent'],
+  ])('shows %s status without Add Friend', async (status, label) => {
+    mockBatchFriendStatus.mockResolvedValue({ relationships: { 10: { status, request_id: 28 } } });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText(label)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Friend' })).toBeNull();
+  });
+
+  it('allows the existing guest profile while withholding friendship controls', async () => {
+    mockGetPublicPlayer.mockResolvedValue({ id: 10, is_placeholder: true });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByRole('button', { name: 'View River Rally’s profile' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Add Friend' })).toBeNull();
+    expect(mockBatchFriendStatus).not.toHaveBeenCalled();
+  });
+
+  it('keeps shared history available when the public profile is unavailable', async () => {
+    mockGetPublicPlayer.mockRejectedValue({ response: { status: 404 } });
+    render(<SharedStatsRoute />);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    await waitFor(() => expect(mockGetPublicPlayer).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'View River Rally’s profile' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add Friend' })).toBeNull();
   });
 });
 
@@ -697,7 +994,7 @@ describe('Partner matchups', () => {
     });
     render(<PartnerMatchupsRoute />);
 
-    await screen.findByText('You & Casey Lane');
+    await screen.findByText('You and Casey Lane');
     expect(mockGetMyStatsPartnerMatchups).toHaveBeenCalledWith(10, { days: 90, league_id: 2 }, expect.anything());
     expect(screen.getByText('Past 90 days')).toBeTruthy();
     expect(screen.getByText('Taylor North / Robin West')).toBeTruthy();

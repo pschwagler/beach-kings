@@ -283,7 +283,10 @@ export default function MyStatsScreen(): React.ReactNode {
           </AppText>
           <BreakdownTable
             browse={breakdown}
-            onPressPartner={(partnerId) => router.push(routes.myStatsPartner(partnerId, filters))}
+            onPressPlayer={(playerId) => router.push(routes.myStatsShared(
+              breakdown.tab === 'partners' ? 'partner' : 'opponent', playerId,
+              { league_id: filters.league_id },
+            ))}
           />
         </View>
       </RefreshScrollView>

@@ -1,7 +1,6 @@
 import React from 'react';
 import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import type { MyStatsMatchupGame } from '@beach-kings/shared';
 import SectionError from '@/components/home/SectionError';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
 import AppText from '@/components/ui/AppText';
@@ -9,29 +8,10 @@ import Button from '@/components/ui/Button';
 import EmptyState from '@/components/ui/EmptyState';
 import LoadingSkeleton from '@/components/ui/LoadingSkeleton';
 import TopNav from '@/components/ui/TopNav';
-import { historySessionDate } from '@/features/matches/historyPresentation';
 import type { MatchupOpponentFilter } from '@/features/stats';
-import { formatGameScore } from '@/lib/formatters';
-import { ResultBadge } from './GameRow';
+import MatchupGameCard from './MatchupGameCard';
 import { matchupPeriodLabel } from './partnerMatchupParams';
 import { usePartnerMatchupGamesScreen } from './usePartnerMatchupGamesScreen';
-
-function MatchupGame({ game }: { readonly game: MyStatsMatchupGame }): React.ReactNode {
-  return (
-    <View className="gap-2 rounded-lg border border-divider bg-surface px-3 py-3">
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <AppText className="text-[13px] text-muted">{historySessionDate(game.session_date)}</AppText>
-        <ResultBadge result={game.result} />
-      </View>
-      <AppText className="text-xl font-bold text-default">
-        {formatGameScore(game.my_score, game.opponent_score)}
-      </AppText>
-      <AppText className="text-[13px] text-muted">
-        vs {game.opponents.map((player) => player.name).join(' / ')}
-      </AppText>
-    </View>
-  );
-}
 
 export default function PartnerMatchupGamesScreen({ partnerId, opponent, days, leagueId }: {
   readonly partnerId: number;
@@ -64,7 +44,7 @@ export default function PartnerMatchupGamesScreen({ partnerId, opponent, days, l
       <RefreshFlatList
         data={games}
         keyExtractor={(game) => String(game.id)}
-        renderItem={({ item }) => <MatchupGame game={item} />}
+        renderItem={({ item }) => <MatchupGameCard game={item} />}
         ItemSeparatorComponent={() => <View className="h-2" />}
         contentContainerClassName="px-4 pb-8 pt-5"
         onRefresh={onRefresh}
