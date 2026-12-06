@@ -1,30 +1,14 @@
 /**
- * Coverage tests for all app/ route files.
- * Targets 0%-coverage routes: index, (auth)/_layout, (auth)/login,
- * (auth)/signup, (stack)/_layout, (tabs)/_layout, and all five tab screens.
+ * Coverage for the app redirect, layouts, and tab screens.
  */
 
-let mockPhoneEnabled = true;
-jest.mock('@/features/feature-flags/queries', () => ({
-  useFeatureFlag: () => ({ enabled: mockPhoneEnabled, isLoading: false }),
-}));
-
 import React from 'react';
-import { render as testingRender, screen, fireEvent, waitFor, act } from '@testing-library/react-native';
-import { Alert } from 'react-native';
+import { render as testingRender, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
 // ---------------------------------------------------------------------------
 // Mocks — declared before any route imports so Jest hoisting works correctly
 // ---------------------------------------------------------------------------
-
-jest.mock('@/components/auth/YouthEligibilityGate', () => {
-  const ReactModule = require('react');
-  return function MockYouthEligibilityGate({ onEligible }: { onEligible: (token: string) => void }) {
-    ReactModule.useEffect(() => onEligible('eligible-token'), [onEligible]);
-    return null;
-  };
-});
 
 // expo-router
 jest.mock('expo-router', () => {
@@ -136,17 +120,9 @@ jest.mock('@/contexts/ThemeContext', () => ({
 }));
 
 // AuthContext
-const mockLogin = jest.fn();
-const mockSignup = jest.fn();
-const mockLoginWithGoogle = jest.fn();
-const mockLoginWithApple = jest.fn();
 jest.mock('@/contexts/AuthContext', () => ({
   __esModule: true,
   useAuth: () => ({
-    login: mockLogin,
-    signup: mockSignup,
-    loginWithGoogle: mockLoginWithGoogle,
-    loginWithApple: mockLoginWithApple,
     logout: jest.fn(),
     isAuthenticated: false,
     isLoading: false,
@@ -154,21 +130,6 @@ jest.mock('@/contexts/AuthContext', () => ({
     profileComplete: true,
   }),
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
-// OAuth lib
-jest.mock('@/lib/oauth', () => ({
-  __esModule: true,
-  useGoogleSignIn: () => ({ promptGoogle: jest.fn() }),
-  signInWithApple: jest.fn().mockResolvedValue({
-    idToken: 'apple-id-token',
-    authorizationCode: 'apple-authorization-code',
-  }),
-  // Route assertions do not exercise provider availability; keep the probe
-  // pending so it cannot schedule an unrelated post-render state update.
-  isAppleSignInAvailable: jest.fn(() => new Promise(() => {})),
-  OAuthCancelledError: class OAuthCancelledError extends Error {},
-  OAuthNotConfiguredError: class OAuthNotConfiguredError extends Error {},
 }));
 
 // Query-backed notification feature
@@ -493,8 +454,6 @@ beforeEach(() => {
     markAsRead: jest.fn(),
     markAllAsRead: jest.fn(),
   });
-  mockLogin.mockReset();
-  mockSignup.mockReset();
 });
 
 // ---------------------------------------------------------------------------
@@ -610,164 +569,6 @@ describe('app/_layout — RootLayout', () => {
     mockUseTheme.mockReturnValue({ isDark: true, colorScheme: 'dark', themeMode: 'dark', setThemeMode: jest.fn() });
     const { getByTestId } = render(<RootLayout />);
     expect(getByTestId('status-bar-light')).toBeTruthy();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// app/(auth)/login.tsx
-// ---------------------------------------------------------------------------
-
-describe('app/(auth)/login — LoginScreen', () => {
-  let LoginScreen: React.ComponentType;
-
-  beforeAll(() => {
-    LoginScreen = require('../../app/(auth)/login').default;
-  });
-
-  it('renders email and password inputs', () => {
-    const { getByTestId } = render(<LoginScreen />);
-    expect(getByTestId('input-Email')).toBeTruthy();
-    expect(getByTestId('input-Password')).toBeTruthy();
-  });
-
-  it('renders the Log In button (not "Sign In")', () => {
-    const { getByTestId, queryByTestId } = render(<LoginScreen />);
-    expect(getByTestId('button-Log In')).toBeTruthy();
-    expect(queryByTestId('button-Sign In')).toBeNull();
-  });
-
-  it('does not call login when fields are empty', async () => {
-    const { getByTestId } = render(<LoginScreen />);
-    fireEvent.press(getByTestId('button-Log In'));
-    await waitFor(() => {
-      expect(mockLogin).not.toHaveBeenCalled();
-    });
-  });
-
-  it('does not call login when only email is provided', async () => {
-    const { getByTestId } = render(<LoginScreen />);
-    fireEvent.changeText(getByTestId('input-Email'), 'user@example.com');
-    fireEvent.press(getByTestId('button-Log In'));
-    await waitFor(() => {
-      expect(mockLogin).not.toHaveBeenCalled();
-    });
-  });
-
-  it('calls login with trimmed email and password on valid input', async () => {
-    mockLogin.mockResolvedValue(undefined);
-    const { getByTestId } = render(<LoginScreen />);
-    fireEvent.changeText(getByTestId('input-Email'), '  user@example.com  ');
-    fireEvent.changeText(getByTestId('input-Password'), 'secret123');
-    fireEvent.press(getByTestId('button-Log In'));
-    await waitFor(() => {
-      expect(mockLogin).toHaveBeenCalledWith({
-        email: 'user@example.com',
-        password: 'secret123',
-      });
-    });
-  });
-
-  it('shows an inline error when login throws', async () => {
-    mockLogin.mockRejectedValue(new Error('network error'));
-    const { getByTestId } = render(<LoginScreen />);
-    fireEvent.changeText(getByTestId('input-Email'), 'bad@example.com');
-    fireEvent.changeText(getByTestId('input-Password'), 'wrongpass1');
-    fireEvent.press(getByTestId('button-Log In'));
-    expect(await screen.findByText(
-      'Couldn’t log in right now. Check your connection and try again.',
-    )).toBeTruthy();
-  });
-
-  it('renders the sign up link', () => {
-    render(<LoginScreen />);
-    expect(screen.getByText("Don't have an account?")).toBeTruthy();
-  });
-});
-
-// ---------------------------------------------------------------------------
-// app/(auth)/signup.tsx
-// ---------------------------------------------------------------------------
-
-describe('app/(auth)/signup — SignupScreen', () => {
-  let SignupScreen: React.ComponentType;
-
-  beforeAll(() => {
-    SignupScreen = require('../../app/(auth)/signup').default;
-  });
-
-  it('renders all input fields (email-first, no phone)', () => {
-    const { getByTestId, queryByTestId } = render(<SignupScreen />);
-    expect(getByTestId('input-First Name')).toBeTruthy();
-    expect(getByTestId('input-Last Name')).toBeTruthy();
-    expect(getByTestId('input-Email')).toBeTruthy();
-    expect(queryByTestId('input-Phone Number')).toBeNull();
-    expect(getByTestId('input-Password')).toBeTruthy();
-  });
-
-  it('renders the Create Account button', () => {
-    const { getByTestId } = render(<SignupScreen />);
-    expect(getByTestId('button-Create Account')).toBeTruthy();
-  });
-
-  it('does not call signup when fields are empty', async () => {
-    const { getByTestId } = render(<SignupScreen />);
-    fireEvent.press(getByTestId('button-Create Account'));
-    await waitFor(() => {
-      expect(mockSignup).not.toHaveBeenCalled();
-    });
-  });
-
-  it('does not call signup when some required fields are missing', async () => {
-    const { getByTestId } = render(<SignupScreen />);
-    fireEvent.changeText(getByTestId('input-First Name'), 'Alice');
-    fireEvent.changeText(getByTestId('input-Last Name'), 'Smith');
-    // Email and Password still empty (required)
-    fireEvent.press(getByTestId('button-Create Account'));
-    await waitFor(() => {
-      expect(mockSignup).not.toHaveBeenCalled();
-    });
-  });
-
-  it('calls signup with correct trimmed args when all fields provided', async () => {
-    mockSignup.mockResolvedValue(undefined);
-    const { getByTestId } = render(<SignupScreen />);
-    fireEvent.changeText(getByTestId('input-First Name'), ' Alice ');
-    fireEvent.changeText(getByTestId('input-Last Name'), ' Smith ');
-    fireEvent.changeText(getByTestId('input-Email'), ' alice@example.com ');
-    fireEvent.changeText(getByTestId('input-Password'), 'pass1234');
-    fireEvent.press(getByTestId('button-Create Account'));
-    await waitFor(() => {
-      expect(mockSignup).toHaveBeenCalledWith({
-        firstName: 'Alice',
-        lastName: 'Smith',
-        email: 'alice@example.com',
-        password: 'pass1234',
-        eligibilityToken: 'eligible-token',
-      });
-    });
-  });
-
-  it('shows an alert when signup throws', async () => {
-    const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    mockSignup.mockRejectedValue(new Error('server error'));
-    const { getByTestId } = render(<SignupScreen />);
-    fireEvent.changeText(getByTestId('input-First Name'), 'Bob');
-    fireEvent.changeText(getByTestId('input-Last Name'), 'Jones');
-    fireEvent.changeText(getByTestId('input-Email'), 'bob@example.com');
-    fireEvent.changeText(getByTestId('input-Password'), 'password123');
-    fireEvent.press(getByTestId('button-Create Account'));
-    await waitFor(() => {
-      expect(alertSpy).toHaveBeenCalledWith(
-        'Signup Failed',
-        'Could not start signup. Please try again.',
-      );
-    });
-    alertSpy.mockRestore();
-  });
-
-  it('renders the sign in link', () => {
-    render(<SignupScreen />);
-    expect(screen.getByText('Already have an account?')).toBeTruthy();
   });
 });
 

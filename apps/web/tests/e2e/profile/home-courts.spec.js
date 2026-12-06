@@ -76,10 +76,7 @@ test.describe('Home Courts', () => {
     expect(names).toContain(courtName1.trim());
     expect(names).toContain(courtName2.trim());
 
-    // Verify API state matches — wait briefly for async API calls to complete
-    await page.waitForTimeout(1000);
-    const apiCourts = await getHomeCourtIds(testUser.token, testUser.playerId);
-    expect(apiCourts.length).toBe(2);
+    await expect.poll(() => getHomeCourtIds(testUser.token, testUser.playerId)).toHaveLength(2);
   });
 
   test('remove a home court via pill X button', async ({ authedPage, testUser }) => {
@@ -107,10 +104,7 @@ test.describe('Home Courts', () => {
     // Should now see 1 pill
     await expect(pills).toHaveCount(1, { timeout: 5000 });
 
-    // Verify API state
-    await page.waitForTimeout(500);
-    const apiCourts = await getHomeCourtIds(testUser.token, testUser.playerId);
-    expect(apiCourts.length).toBe(1);
+    await expect.poll(() => getHomeCourtIds(testUser.token, testUser.playerId)).toEqual([courts[1].id]);
   });
 
   test('set primary court reorders pills', async ({ authedPage, testUser }) => {
@@ -147,9 +141,10 @@ test.describe('Home Courts', () => {
     await expect(firstPill).toHaveClass(/court-selector__pill--primary/);
 
     // Verify API state — first position should be the previously-second court
-    await page.waitForTimeout(500);
-    const apiResp = await api.get(`/api/players/${testUser.playerId}/home-courts`);
-    expect(apiResp.data[0].id).toBe(courts[1].id);
+    await expect.poll(async () => {
+      const ids = await getHomeCourtIds(testUser.token, testUser.playerId);
+      return ids[0];
+    }).toBe(courts[1].id);
   });
 
   test('adding courts that already exist does not produce errors', async ({ authedPage, testUser }) => {

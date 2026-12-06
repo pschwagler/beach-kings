@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { AuthPage } from '../pages/AuthPage.js';
 import { HomePage } from '../pages/HomePage.js';
 import { cleanupTestData, generateTestPhoneNumber, getVerificationCodeForPhone, formatPhoneForInput, clearBrowserStorage } from '../utils/test-helpers.js';
-import { createTestUser, sendVerificationCode } from '../fixtures/api.js';
+import { createTestUser } from '../fixtures/api.js';
 
 test.describe('Login Flow', () => {
   let testPhoneNumber;
@@ -43,7 +43,7 @@ test.describe('Login Flow', () => {
     
     // Verify user exists in database and has password_hash
     const { getUserByPhone } = await import('../fixtures/db.js');
-    let dbUser = await getUserByPhone(testPhoneNumber);
+    const dbUser = await getUserByPhone(testPhoneNumber);
     if (!dbUser) {
       throw new Error('User was not found in database after verification');
     }
@@ -51,15 +51,6 @@ test.describe('Login Flow', () => {
       throw new Error('User password_hash is missing - user creation may have failed');
     }
     
-    // Wait a bit longer and verify again to ensure transaction is committed
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    
-    // Verify again that user still exists (ensures transaction committed)
-    dbUser = await getUserByPhone(testPhoneNumber);
-    if (!dbUser || !dbUser.password_hash) {
-      throw new Error('User disappeared or lost password_hash - transaction may not have committed');
-    }
-
     const homePage = new HomePage(page);
     const authPage = new AuthPage(page);
 

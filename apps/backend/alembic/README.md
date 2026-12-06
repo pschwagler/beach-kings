@@ -2,44 +2,34 @@
 
 This directory contains database migrations managed by Alembic.
 
-## Current Migration
-
-- **001_initial_schema.py** - Initial database schema that creates all tables from scratch
-
 ## Running Migrations
 
-### From the backend directory:
+Run this from the repository root after configuring `DATABASE_URL`.
 
 ```bash
-cd backend
-source ../venv/bin/activate
-PYTHONPATH=/path/to/beach-kings python -m alembic upgrade head
+(cd apps/backend && PYTHONPATH=.. ../../venv/bin/python -m alembic upgrade head)
 ```
 
-### Or from the project root:
+Docker runs the same upgrade on startup. It applies the venue catalog when
+starting from an empty database. For a fresh local database outside Docker,
+apply the catalog after migrations complete.
 
 ```bash
-cd backend
-source ../venv/bin/activate
-PYTHONPATH=$(pwd)/.. python -m alembic upgrade head
+PYTHONPATH=apps venv/bin/python -m backend.scripts.sync_catalog --apply
 ```
 
 ## Creating New Migrations
 
-### Auto-generate migration from model changes:
+### Generate a migration from model changes
 
 ```bash
-cd backend
-source ../venv/bin/activate
-PYTHONPATH=$(pwd)/.. python -m alembic revision --autogenerate -m "description_of_changes"
+(cd apps/backend && PYTHONPATH=.. ../../venv/bin/python -m alembic revision --autogenerate -m "description_of_changes")
 ```
 
-### Create empty migration (manual):
+### Create an empty migration
 
 ```bash
-cd backend
-source ../venv/bin/activate
-PYTHONPATH=$(pwd)/.. python -m alembic revision -m "description_of_changes"
+(cd apps/backend && PYTHONPATH=.. ../../venv/bin/python -m alembic revision -m "description_of_changes")
 ```
 
 ## Migration Commands
@@ -66,5 +56,7 @@ Each migration file contains:
 - Migrations are sequential and tracked in the `alembic_version` table in the database
 - Always review auto-generated migrations before applying them
 - Test migrations on a development database first
-- Never edit a migration that has already been applied to production
-- The initial migration (001) creates all tables from scratch - safe to wipe DB and start over
+- Add a new revision for changes to a versioned database.
+- Revision `001` reads a frozen SQL baseline. It previously read the live ORM
+  models, which created tables belonging to later revisions on empty databases.
+  The frozen baseline is only used when Alembic runs revision `001`.

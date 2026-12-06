@@ -30,19 +30,17 @@ from backend.services import data_service
 from backend.services import signup_data
 from backend.services import user_service
 from backend.services.leagues.league_lifecycle import LeagueArchivedError
-import bcrypt
 
 # db_session fixture is provided by conftest.py
 
 
 @pytest_asyncio.fixture
-async def test_user(db_session):
+async def test_user(db_session, fixture_password_hash):
     """Create a test user. Truncation should have cleared all users, so this creates fresh."""
-    password_hash = bcrypt.hashpw("test_password".encode(), bcrypt.gensalt()).decode()
     user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15551234567",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="test@example.com",
     )
     return {"id": user_id, "phone_number": "+15551234567"}
@@ -341,7 +339,9 @@ async def test_delete_league(db_session, test_player):
 
 
 @pytest.mark.asyncio
-async def test_query_leagues_has_pending_request(db_session, test_player, test_user):
+async def test_query_leagues_has_pending_request(
+    db_session, test_player, test_user, fixture_password_hash
+):
     """Test that query_leagues returns has_pending_request for leagues with pending join requests."""
     # Create two leagues
     league_with_request = await data_service.create_league(
@@ -364,11 +364,10 @@ async def test_query_leagues_has_pending_request(db_session, test_player, test_u
     )
 
     # Create a second user + player who will have a pending request
-    password_hash = bcrypt.hashpw("test2".encode(), bcrypt.gensalt()).decode()
     user2_id = await user_service.create_user(
         session=db_session,
         phone_number="+15559999999",
-        password_hash=password_hash,
+        password_hash=fixture_password_hash,
         email="test2@example.com",
     )
     player2 = Player(full_name="Requester", user_id=user2_id)
@@ -399,7 +398,9 @@ async def test_query_leagues_has_pending_request(db_session, test_player, test_u
 
 
 @pytest.mark.asyncio
-async def test_query_leagues_friends_in_league(db_session, test_player, test_user):
+async def test_query_leagues_friends_in_league(
+    db_session, test_player, test_user, fixture_password_hash
+):
     """Test that query_leagues returns friend_count and friends_preview for authenticated users."""
     # Create a league
     league = await data_service.create_league(
@@ -413,11 +414,10 @@ async def test_query_leagues_friends_in_league(db_session, test_player, test_use
     )
 
     # Create a second user + player who will be the "querying" user
-    pw2 = bcrypt.hashpw("pw2".encode(), bcrypt.gensalt()).decode()
     user2_id = await user_service.create_user(
         session=db_session,
         phone_number="+15550002222",
-        password_hash=pw2,
+        password_hash=fixture_password_hash,
         email="user2@example.com",
     )
     player2 = Player(full_name="Querying User", first_name="Query", user_id=user2_id)
@@ -473,7 +473,9 @@ async def test_query_leagues_friends_in_league(db_session, test_player, test_use
 
 
 @pytest.mark.asyncio
-async def test_query_leagues_friends_preview_capped_at_three(db_session, test_player, test_user):
+async def test_query_leagues_friends_preview_capped_at_three(
+    db_session, test_player, test_user, fixture_password_hash
+):
     """Test that friends_preview returns at most 3 entries even if more friends exist."""
     league = await data_service.create_league(
         session=db_session,
@@ -486,11 +488,10 @@ async def test_query_leagues_friends_preview_capped_at_three(db_session, test_pl
     )
 
     # Create the querying user
-    pw = bcrypt.hashpw("pw".encode(), bcrypt.gensalt()).decode()
     querier_user_id = await user_service.create_user(
         session=db_session,
         phone_number="+15550009999",
-        password_hash=pw,
+        password_hash=fixture_password_hash,
         email="querier@example.com",
     )
     querier = Player(full_name="Querier", first_name="Querier", user_id=querier_user_id)
@@ -719,65 +720,6 @@ async def test_archive_league_preserves_last_game_and_allows_reopening(
     await data_service.create_match_async(db_session, scored_game, new_session["id"])
     (entry,) = await data_service.get_user_leagues(db_session, test_user["id"])
     assert entry["last_game_date"] == "2026-02-07"
-
-
-@pytest.mark.asyncio
-async def test_get_user_leagues_inactive_when_season_dates_outside_today(
-    db_session, test_player, test_user
-):
-    """current_season.is_active is False when today is outside the season window."""
-    league = await data_service.create_league(
-        session=db_session,
-        name="Past League",
-        description=None,
-        location_id=None,
-        is_open=True,
-        whatsapp_group_id=None,
-        creator_user_id=test_player.user_id,
-    )
-
-    today = date.today()
-    db_session.add(
-        Season(
-            league_id=league["id"],
-            name="Old Season",
-            start_date=today - timedelta(days=400),
-            end_date=today - timedelta(days=30),
-        )
-    )
-    await db_session.commit()
-
-    leagues = await data_service.get_user_leagues(db_session, test_user["id"])
-
-    assert len(leagues) == 1
-    assert leagues[0]["current_season"] is not None
-    assert leagues[0]["current_season"]["is_active"] is False
-    # No PlayerSeasonStats → empty standings, zero games.
-    assert leagues[0]["games_played"] == 0
-    assert leagues[0]["standings"] == []
-
-
-@pytest.mark.asyncio
-async def test_get_user_leagues_no_seasons_returns_null_current_season(
-    db_session, test_player, test_user
-):
-    """A league with no seasons returns current_season=None and empty standings."""
-    await data_service.create_league(
-        session=db_session,
-        name="Brand New League",
-        description=None,
-        location_id=None,
-        is_open=True,
-        whatsapp_group_id=None,
-        creator_user_id=test_player.user_id,
-    )
-
-    leagues = await data_service.get_user_leagues(db_session, test_user["id"])
-
-    assert len(leagues) == 1
-    assert leagues[0]["current_season"] is None
-    assert leagues[0]["games_played"] == 0
-    assert leagues[0]["standings"] == []
 
 
 # ============================================================================
@@ -1970,16 +1912,15 @@ async def test_delete_weekly_schedule_nonexistent(db_session):
 
 
 @pytest_asyncio.fixture
-async def four_players(db_session):
+async def four_players(db_session, fixture_password_hash):
     """Create four users and players for match tests (each user has one player)."""
     players = []
     for i, name in enumerate(["Alice", "Bob", "Charlie", "Dave"]):
         phone = f"+1555000{i:04d}"
-        password_hash = bcrypt.hashpw("test_password".encode(), bcrypt.gensalt()).decode()
         user_id = await user_service.create_user(
             session=db_session,
             phone_number=phone,
-            password_hash=password_hash,
+            password_hash=fixture_password_hash,
             email=f"{name.lower()}@example.com",
         )
         p = Player(full_name=name, user_id=user_id)

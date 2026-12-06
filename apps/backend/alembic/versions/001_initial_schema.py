@@ -1,50 +1,36 @@
-"""001_initial_schema
+"""Create the fixed baseline for the incremental migration chain."""
 
-Revision ID: 001
-Revises:
-Create Date: 2025-11-17 17:15:00.000000
-
-Complete consolidated database schema - creates all tables from scratch.
-This is the only migration file needed for fresh deployments.
-
-Creates all tables based on current models including:
-- Core tables: users, players, locations, courts, leagues, seasons, sessions, matches
-- Stats tables: player_season_stats, partnership_stats, opponent_stats, elo_history
-- Stats calculation tables: stats_calculation_jobs, partnership_stats_season, opponent_stats_season
-- Signup tables: weekly_schedules, signups, signup_players, signup_events
-- Supporting tables: friends, league_configs, league_members, league_messages, feedback
-- Auth tables: verification_codes, refresh_tokens, password_reset_tokens, settings
-- All enum types and indexes
-"""
-
-from typing import Sequence, Union
+from pathlib import Path
 
 from alembic import op
 
-# revision identifiers, used by Alembic.
-revision: str = "001"
-down_revision: Union[str, None] = None
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+revision = "001"
+down_revision = None
+branch_labels = None
+depends_on = None
 
 
 def upgrade() -> None:
-    """Create all tables from scratch."""
-    # Import models to register them with Base.metadata
-    from backend.database.db import Base
-    from backend.database import models  # noqa: F401
-
-    # Create all tables - Alembic will handle dependencies automatically
-    # This is safe for initial migration since we're starting fresh
-    bind = op.get_bind()
-    Base.metadata.create_all(bind=bind, checkfirst=True)
+    # The old live-metadata baseline could pre-create objects from later
+    # revisions. Databases already at 001 or later skip this frozen baseline.
+    schema = Path(__file__).with_suffix(".sql").read_text(encoding="utf-8")
+    for statement in schema.split(";"):
+        if statement.strip():
+            op.execute(statement)
 
 
 def downgrade() -> None:
-    """Drop all tables."""
-    from backend.database.db import Base
-    from backend.database import models  # noqa: F401
-
-    # Drop all tables
-    bind = op.get_bind()
-    Base.metadata.drop_all(bind=bind, checkfirst=True)
+    op.execute("""
+        DROP TABLE IF EXISTS
+            courts, elo_history, feedback, friends, league_configs, league_members,
+            league_messages, league_requests, leagues, locations, matches,
+            opponent_stats, opponent_stats_season, partnership_stats,
+            partnership_stats_season, password_reset_tokens, player_season_stats,
+            players, refresh_tokens, seasons, sessions, settings, signup_events,
+            signup_players, signups, stats_calculation_jobs, users,
+            verification_codes, weekly_schedules
+        """)
+    op.execute("""
+        DROP TYPE IF EXISTS sessionstatus, opensignupsmode, signupeventtype,
+            statscalculationjobstatus
+        """)

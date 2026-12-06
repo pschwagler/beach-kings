@@ -1,120 +1,60 @@
-"""Unit tests for the database bootstrap helper.
+"""The entrypoint uses database state only to decide when to apply the catalog."""
 
-``bootstrap_db._detect_and_init`` decides how a starting container initializes
-the schema:
+from importlib import import_module
+from io import StringIO
+from unittest.mock import AsyncMock, MagicMock
 
-- empty database  -> create the schema from the models and return ``"fresh"``
-  (the entrypoint then ``alembic stamp head`` -- it must NOT replay migrations,
-  because migration 001 already builds the current schema via create_all()).
-- populated database -> return ``"existing"`` without touching the schema (the
-  entrypoint then ``alembic upgrade head``).
-
-The engine is faked so these tests need no live database.
-"""
-
-import asyncio
+import pytest
+from alembic.migration import MigrationContext
+from alembic.operations import Operations
 
 from backend.scripts import bootstrap_db
 
 
-class _FakeResult:
-    """Minimal stand-in for a SQLAlchemy ``Result``."""
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("table_count", "expected"), [(0, "fresh"), (42, "existing")])
+async def test_detects_database_state_without_writing(monkeypatch, table_count, expected):
+    engine = MagicMock()
+    engine.dispose = AsyncMock()
+    connection = engine.connect.return_value.__aenter__.return_value
+    result = MagicMock()
+    result.scalar_one.return_value = table_count
+    connection.execute = AsyncMock(return_value=result)
+    monkeypatch.setattr(bootstrap_db, "engine", engine)
 
-    def __init__(self, value: int) -> None:
-        self._value = value
+    assert await bootstrap_db._detect_state() == expected
 
-    def scalar_one(self) -> int:
-        return self._value
-
-
-class _FakeConn:
-    """Records ``run_sync`` calls (i.e. whether create_all ran)."""
-
-    def __init__(self, table_count: int) -> None:
-        self._table_count = table_count
-        self.run_sync_calls: list = []
-
-    async def execute(self, *_args, **_kwargs) -> _FakeResult:
-        return _FakeResult(self._table_count)
-
-    async def run_sync(self, fn) -> None:
-        self.run_sync_calls.append(fn)
+    connection.execute.assert_awaited_once()
+    assert str(connection.execute.await_args.args[0]).lstrip().startswith("SELECT")
+    engine.begin.assert_not_called()
+    engine.dispose.assert_awaited_once()
 
 
-class _FakeCM:
-    """Async context manager yielding a fixed connection."""
+def test_initial_revision_leaves_later_tables_to_their_migrations():
+    baseline = import_module("backend.alembic.versions.001_initial_schema")
+    output = StringIO()
+    migration = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": output}
+    )
+    with Operations.context(migration):
+        baseline.upgrade()
 
-    def __init__(self, conn: _FakeConn) -> None:
-        self._conn = conn
-
-    async def __aenter__(self) -> _FakeConn:
-        return self._conn
-
-    async def __aexit__(self, *_exc) -> bool:
-        return False
-
-
-class _FakeEngine:
-    """Fake async engine exposing connect/begin/dispose."""
-
-    def __init__(self, table_count: int) -> None:
-        self._table_count = table_count
-        # begin() must reuse one connection so the test can inspect run_sync.
-        self.begin_conn = _FakeConn(table_count)
-        self.disposed = False
-
-    def connect(self) -> _FakeCM:
-        return _FakeCM(_FakeConn(self._table_count))
-
-    def begin(self) -> _FakeCM:
-        return _FakeCM(self.begin_conn)
-
-    async def dispose(self) -> None:
-        self.disposed = True
+    sql = output.getvalue()
+    assert "CREATE TABLE users" in sql
+    assert "CREATE TABLE locations" in sql
+    assert "CREATE TABLE league_requests" in sql
+    assert "CREATE TABLE device_tokens" not in sql
+    assert "CREATE TABLE feature_flags" not in sql
 
 
-def test_empty_database_creates_schema_and_returns_fresh(monkeypatch) -> None:
-    """An empty DB triggers create_all() and reports 'fresh'."""
-    fake = _FakeEngine(table_count=0)
-    monkeypatch.setattr(bootstrap_db, "engine", fake)
+@pytest.mark.asyncio
+async def test_disposes_engine_after_connection_failure(monkeypatch):
+    engine = MagicMock()
+    engine.connect.side_effect = RuntimeError("connection refused")
+    engine.dispose = AsyncMock()
+    monkeypatch.setattr(bootstrap_db, "engine", engine)
 
-    state = asyncio.run(bootstrap_db._detect_and_init())
+    with pytest.raises(RuntimeError, match="connection refused"):
+        await bootstrap_db._detect_state()
 
-    assert state == "fresh"
-    assert len(fake.begin_conn.run_sync_calls) == 1  # create_all was invoked
-    # Base.metadata.create_all yields a fresh bound-method each access, so compare
-    # the function name and bound instance rather than object identity.
-    invoked = fake.begin_conn.run_sync_calls[0]
-    assert invoked.__name__ == "create_all"
-    assert invoked.__self__ is bootstrap_db.Base.metadata
-    assert fake.disposed is True
-
-
-def test_populated_database_returns_existing_without_creating(monkeypatch) -> None:
-    """A populated DB reports 'existing' and never calls create_all()."""
-    fake = _FakeEngine(table_count=42)
-    monkeypatch.setattr(bootstrap_db, "engine", fake)
-
-    state = asyncio.run(bootstrap_db._detect_and_init())
-
-    assert state == "existing"
-    assert fake.begin_conn.run_sync_calls == []  # create_all was NOT invoked
-    assert fake.disposed is True
-
-
-def test_engine_disposed_even_when_execute_raises(monkeypatch) -> None:
-    """The engine pool is closed even if the state query fails."""
-
-    class _BoomEngine(_FakeEngine):
-        def connect(self) -> _FakeCM:
-            raise RuntimeError("connection refused")
-
-    fake = _BoomEngine(table_count=0)
-    monkeypatch.setattr(bootstrap_db, "engine", fake)
-
-    try:
-        asyncio.run(bootstrap_db._detect_and_init())
-    except RuntimeError:
-        pass
-
-    assert fake.disposed is True
+    engine.dispose.assert_awaited_once()

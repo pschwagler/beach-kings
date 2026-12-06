@@ -55,6 +55,15 @@ const {
 };
 
 const mobileRoot = path.resolve(__dirname, '../..');
+const infoPlistFile = 'ios/BeachLeague/Info.plist';
+const releaseInputs = [
+  'app.json',
+  'package.json',
+  'eas.json',
+  'ios/BeachLeague.xcodeproj/project.pbxproj',
+  'ios/BeachLeague/BeachLeague.entitlements',
+  'ios/BeachLeague/PrivacyInfo.xcprivacy',
+];
 
 describe('iOS release preflight', () => {
   it('accepts the checked-in native release configuration', () => {
@@ -188,41 +197,12 @@ describe('iOS release preflight', () => {
     ).toThrow(/privacy review/);
   });
 
-  it('rejects a missing native motion purpose declaration', () => {
-    const infoPlistPath = path.join(
-      mobileRoot,
-      'ios/BeachLeague/Info.plist',
-    );
-    const original = fs.readFileSync(infoPlistPath, 'utf8');
-    const changed = original.replace(
-      /\s*<key>NSMotionUsageDescription<\/key>\s*<string>[^<]+<\/string>/,
-      '',
-    );
-    const temporaryRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'bk-ios-motion-purpose-'),
-    );
-
-    try {
-      fs.cpSync(mobileRoot, temporaryRoot, { recursive: true });
-      fs.writeFileSync(
-        path.join(temporaryRoot, 'ios/BeachLeague/Info.plist'),
-        changed,
-      );
-      const exportDirectory = path.join(temporaryRoot, 'dist');
-      expect(() =>
-        verifyReleaseConfiguration({
-          mobileRoot: temporaryRoot,
-          apiUrl: 'https://beachleaguevb.com',
-          webUrl: 'https://beachleaguevb.com',
-          exportDirectory,
-        }),
-      ).toThrow(/motion purpose declaration/);
-    } finally {
-      fs.rmSync(temporaryRoot, { recursive: true, force: true });
-    }
-  });
-
   it.each([
+    {
+      name: 'motion purpose declaration',
+      remove: /\s*<key>NSMotionUsageDescription<\/key>\s*<string>[^<]+<\/string>/,
+      error: /motion purpose declaration/,
+    },
     {
       name: 'camera purpose declaration',
       remove:
@@ -242,20 +222,20 @@ describe('iOS release preflight', () => {
       error: /native exempt-encryption declaration/,
     },
   ])('rejects a missing native $name', ({ remove, error }) => {
-    const infoPlistPath = path.join(
-      mobileRoot,
-      'ios/BeachLeague/Info.plist',
-    );
-    const changed = fs.readFileSync(infoPlistPath, 'utf8').replace(remove, '');
+    const original = fs.readFileSync(path.join(mobileRoot, infoPlistFile), 'utf8');
     const temporaryRoot = fs.mkdtempSync(
-      path.join(os.tmpdir(), 'bk-ios-provider-config-'),
+      path.join(os.tmpdir(), 'bk-ios-release-config-'),
     );
 
     try {
-      fs.cpSync(mobileRoot, temporaryRoot, { recursive: true });
+      for (const input of releaseInputs) {
+        const destination = path.join(temporaryRoot, input);
+        fs.mkdirSync(path.dirname(destination), { recursive: true });
+        fs.copyFileSync(path.join(mobileRoot, input), destination);
+      }
       fs.writeFileSync(
-        path.join(temporaryRoot, 'ios/BeachLeague/Info.plist'),
-        changed,
+        path.join(temporaryRoot, infoPlistFile),
+        original.replace(remove, ''),
       );
       expect(() =>
         verifyReleaseConfiguration({

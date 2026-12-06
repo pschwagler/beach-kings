@@ -76,8 +76,7 @@ function makeQueryClient() {
   });
 }
 
-function renderWithQuery(ui: React.ReactElement) {
-  const client = makeQueryClient();
+function renderWithQuery(ui: React.ReactElement, client = makeQueryClient()) {
   const rendered = render(
     <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
   );
@@ -181,20 +180,9 @@ describe('LeaguesScreen', () => {
 
   // ---- Loading state -------------------------------------------------------
 
-  it('shows skeleton while data is loading', async () => {
-    // Delay resolution so we can catch the loading state
-    mockGetUserLeagues.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(() => resolve([LEAGUE_FIXTURE]), 200);
-        }),
-    );
-    mockGetCurrentUserPlayer.mockImplementation(
-      () =>
-        new Promise((resolve) => {
-          setTimeout(() => resolve(PLAYER_FIXTURE), 200);
-        }),
-    );
+  it('shows skeleton while data is loading', () => {
+    mockGetUserLeagues.mockReturnValue(new Promise(() => {}));
+    mockGetCurrentUserPlayer.mockReturnValue(new Promise(() => {}));
 
     const { getByTestId } = renderWithQuery(<LeaguesScreen />);
     expect(getByTestId('leagues-skeleton')).toBeTruthy();
@@ -331,26 +319,29 @@ describe('LeaguesScreen', () => {
   });
 
   it('optimistically removes an invitation from the shared cache while acceptance is pending', async () => {
-    const [, remainingInvite] = INVITE_FIXTURES;
-    mockGetReceivedLeagueInvites.mockResolvedValue(INVITE_FIXTURES.slice(0, 2));
+    const client = makeQueryClient();
+    const inviteKey = leagueKeys.receivedInvites(7);
+    client.setQueryData(inviteKey, INVITE_FIXTURES.slice(0, 2));
+
     let resolveAccept!: (value: { status: string }) => void;
-    const pendingAcceptance = new Promise<{ status: string }>((resolve) => {
+    const response = new Promise<{ status: string }>((resolve) => {
       resolveAccept = resolve;
     });
-    mockAcceptLeagueInvite.mockReturnValue(pendingAcceptance);
+    const requestStarted = new Promise<void>((resolve) => {
+      mockAcceptLeagueInvite.mockImplementation(() => {
+        resolve();
+        return response;
+      });
+    });
 
-    const { client, getByTestId, queryByTestId, getByText } = renderWithQuery(
-      <LeaguesScreen />,
-    );
-    await waitFor(() => expect(getByText('Invitations (2)')).toBeTruthy());
-
+    const { getByTestId, queryByTestId, getByText } = renderWithQuery(<LeaguesScreen />, client);
     await act(async () => {
       fireEvent.press(getByTestId('accept-invite-1'));
+      await requestStarted;
     });
-    // The request starts after onMutate updates the cache. Its unresolved
-    // response makes this assertion independent of the server confirmation.
-    await waitFor(() => expect(mockAcceptLeagueInvite).toHaveBeenCalledWith(301));
-    expect(client.getQueryData(leagueKeys.receivedInvites(7))).toEqual([remainingInvite]);
+
+    expect(mockAcceptLeagueInvite).toHaveBeenCalledWith(301);
+    expect(client.getQueryData(inviteKey)).toEqual([INVITE_FIXTURES[1]]);
     await waitFor(() => {
       expect(queryByTestId('received-invite-row-1')).toBeNull();
       expect(getByText('Invitations (1)')).toBeTruthy();
