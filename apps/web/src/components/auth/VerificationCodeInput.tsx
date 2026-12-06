@@ -1,9 +1,8 @@
 import { MessageCircle } from 'lucide-react';
-import React from 'react';
 
 interface VerificationCodeInputProps {
   value: string;
-  onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onChange: (code: string) => void;
   onSendCode?: (() => void) | null;
   isSubmitting?: boolean;
   placeholder?: string;
@@ -30,8 +29,8 @@ export default function VerificationCodeInput({
           className="auth-modal__input"
           placeholder={placeholder}
           value={value}
-          onChange={onChange}
-          maxLength={6}
+          onChange={(event) => onChange(event.target.value.replace(/\D/g, '').slice(0, 6))}
+          pattern="[0-9]{6}"
           required
         />
         {onSendCode && (

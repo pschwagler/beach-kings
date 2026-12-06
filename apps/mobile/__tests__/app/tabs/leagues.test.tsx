@@ -498,21 +498,15 @@ describe('LeaguesScreen', () => {
       .mockRejectedValueOnce(new Error('Network error'))
       .mockResolvedValueOnce([LEAGUE_FIXTURE]);
 
-    const { getByTestId, queryByTestId } = renderWithQuery(<LeaguesScreen />);
+    const { findByTestId, getByTestId, queryByTestId } = renderWithQuery(<LeaguesScreen />);
+    expect(await findByTestId('leagues-error-state')).toBeTruthy();
+    expect(mockGetUserLeagues).toHaveBeenCalledTimes(1);
 
-    // Wait for error state
-    await waitFor(() => {
-      expect(getByTestId('leagues-error-state')).toBeTruthy();
-    });
-
-    // Press retry
     fireEvent.press(getByTestId('retry-btn'));
 
-    // Error state should disappear and league card should appear
-    await waitFor(() => {
-      expect(queryByTestId('leagues-error-state')).toBeNull();
-      expect(getByTestId('league-card-101')).toBeTruthy();
-    });
+    expect(await findByTestId('league-card-101')).toBeTruthy();
+    expect(queryByTestId('leagues-error-state')).toBeNull();
+    expect(mockGetUserLeagues).toHaveBeenCalledTimes(2);
   });
 
   // ---- Navigation ----------------------------------------------------------
@@ -555,7 +549,7 @@ describe('LeaguesScreen', () => {
 
   // ---- Pull-to-refresh -----------------------------------------------------
 
-  it('pull-to-refresh triggers API refetch', async () => {
+  it('accessible refresh triggers API refetch', async () => {
     let resolveRefresh!: (v: unknown[]) => void;
     const refreshPromise = new Promise<unknown[]>((res) => {
       resolveRefresh = res;
@@ -577,7 +571,7 @@ describe('LeaguesScreen', () => {
     });
 
     await act(async () => {
-      fireEvent.press(getByLabelText('Refresh content'));
+      fireEvent(getByLabelText('Refresh content'), 'accessibilityTap');
       await refreshPromise;
     });
 

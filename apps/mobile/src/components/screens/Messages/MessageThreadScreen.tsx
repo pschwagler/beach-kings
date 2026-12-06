@@ -1,4 +1,3 @@
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import { isAccessRevokedError } from '@/lib/apiError';
 /**
  * MessageThreadScreen — single DM conversation view.
@@ -232,7 +231,7 @@ export default function MessageThreadScreen({
     }
 
     if (error != null && (messages.length === 0 || isAccessRevokedError(error))) {
-      return <><MessagesErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={String(playerId)} /></>;
+      return <MessagesErrorState onRetry={onRetry} />;
     }
 
     // API returns newest-first; ChatView expects oldest-first.
@@ -294,7 +293,6 @@ export default function MessageThreadScreen({
         )}
         onRefresh={onRefresh}
         refreshScope={String(playerId)}
-        showRefreshAction={false}
         isRefreshing={isRefreshing}
         emptyState={<ThreadEmptyState />}
         bottomInset={insets.bottom}

@@ -194,7 +194,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const signup = useCallback(async ({ phoneNumber, password, firstName, lastName, email, eligibilityToken }: { phoneNumber?: string; password: string; firstName: string; lastName: string; email?: string; eligibilityToken: string }) => {
     const response = await api.post('/api/auth/signup', {
       phone_number: normalizePhone(phoneNumber),
-      password: password.trim(),
+      password,
       first_name: firstName.trim(),
       last_name: lastName.trim(),
       email: email?.trim() || undefined,
@@ -235,7 +235,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const confirmPasswordReset = useCallback(async (resetToken: string, newPassword: string) => {
     const response = await api.post('/api/auth/reset-password-confirm', {
       reset_token: resetToken,
-      new_password: newPassword.trim(),
+      new_password: newPassword,
     });
     // Password reset returns auth tokens, so log the user in automatically
     await handleAuthSuccess(response.data);

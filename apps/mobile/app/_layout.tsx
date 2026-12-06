@@ -7,6 +7,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
 import AuthProvider from '@/contexts/AuthContext';
+import SigninEmailPrompt from '@/features/auth/SigninEmailPrompt';
 import ThemeProvider, { useTheme } from '@/contexts/ThemeContext';
 import { NotificationTransport } from '@/features/notifications';
 import NativePushProvider from '@/features/notifications/NativePushProvider';
@@ -69,6 +70,7 @@ function RootLayoutInner({ onReady }: { readonly onReady: () => void }): React.R
         />
         <Stack.Screen name="(stack)" options={{ animation: 'slide_from_right' }} />
       </Stack>
+      <SigninEmailPrompt />
     </>
   );
 }

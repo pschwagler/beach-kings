@@ -19,8 +19,8 @@ from backend.database.db import Base
 class VerificationCode(Base):
     """SMS or email verification codes with signup data.
 
-    Exactly one of ``phone_number`` or ``email`` must be set on a given row:
-    SMS-based flows key on phone_number; email-based flows key on email.
+    Ordinary codes are scoped by phone or email. Email-link codes use a
+    separate account ID and destination that ordinary verification cannot use.
     """
 
     __tablename__ = "verification_codes"
@@ -33,6 +33,12 @@ class VerificationCode(Base):
     password_hash = Column(String, nullable=True)
     name = Column(String, nullable=True)
     email = Column(String, nullable=True)
+    email_link_user_id = Column(
+        Integer,
+        ForeignKey("users.id", name="fk_verification_codes_email_link_user", ondelete="CASCADE"),
+        nullable=True,
+    )
+    email_link_address = Column(String, nullable=True)
     age_group = Column(String(20), nullable=True)
     eligibility_country = Column(String(2), nullable=True)
     eligibility_region = Column(String(2), nullable=True)
@@ -45,6 +51,7 @@ class VerificationCode(Base):
     __table_args__ = (
         Index("idx_verification_codes_phone", "phone_number"),
         Index("idx_verification_codes_email", "email"),
+        Index("idx_verification_codes_email_link_user", "email_link_user_id"),
         Index("idx_verification_codes_expires", "expires_at"),
     )
 

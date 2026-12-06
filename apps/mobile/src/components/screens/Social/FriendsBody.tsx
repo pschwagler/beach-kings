@@ -1,6 +1,6 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
+import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * FriendsBody — chrome-free content for the Social hub's Friends tab.
  *
@@ -431,7 +431,7 @@ export default function FriendsBody({
     }
 
     if (friendsError != null && (friends.length === 0 || isAccessRevokedError(friendsError))) {
-      return <><FriendsErrorState onRetry={onRetryFriends} /><RefreshEmptyAction onRefresh={onRefreshFriends} refreshScope={searchQuery} /></>;
+      return <FriendsErrorState onRetry={onRetryFriends} />;
     }
 
     // While searching, scope the view to the friends list only. The box is
@@ -463,11 +463,10 @@ export default function FriendsBody({
       return (
         <>
           <FriendsSearchBar value={searchQuery} onChangeText={setSearchQuery} />
-          {isSearching ? (
-            <><FriendsNoResults query={searchQuery} /><RefreshEmptyAction onRefresh={onRefreshFriends} refreshScope={searchQuery} refreshLabel="friends" /></>
-          ) : (
-            <><FriendsEmptyState onFindPlayers={onFindPlayers} /><RefreshEmptyAction onRefresh={onRefreshFriends} refreshLabel="friends" /></>
-          )}
+          <RefreshScrollView testID="friends-empty-scroll" contentContainerStyle={{ flexGrow: 1 }}
+            onRefresh={onRefreshFriends} refreshScope={searchQuery} refreshLabel="friends">
+            {isSearching ? <FriendsNoResults query={searchQuery} /> : <FriendsEmptyState onFindPlayers={onFindPlayers} />}
+          </RefreshScrollView>
         </>
       );
     }
@@ -505,6 +504,7 @@ export default function FriendsBody({
           renderItem={renderItem}
           contentContainerStyle={{ paddingBottom: 100 }}
           onRefresh={onRefreshFriends}
+          refreshLabel="friends"
           refreshScope={searchQuery}
         />
       </>

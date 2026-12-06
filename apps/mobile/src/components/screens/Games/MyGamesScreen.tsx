@@ -1,6 +1,6 @@
 import { isAccessRevokedError } from '@/lib/apiError';
-import RefreshEmptyAction from '@/components/refresh/RefreshEmptyAction';
 import RefreshFlatList from '@/components/refresh/RefreshFlatList';
+import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * MyGamesScreen — main orchestrator for the My Games history view.
  *
@@ -79,11 +79,12 @@ export default function MyGamesScreen(): React.ReactNode {
     [router],
   );
 
+  const refreshScope = JSON.stringify([leagueFilter, resultFilter, selectedPartner, selectedOpponent]);
   let content: React.ReactNode;
   if (isLoading && !isRefreshing) {
     content = <GamesSkeleton />;
   } else if (error != null && (games.length === 0 || isAccessRevokedError(error))) {
-    content = <><GamesErrorState onRetry={onRetry} /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={JSON.stringify([leagueFilter, resultFilter, selectedPartner, selectedOpponent])} /></>;
+    content = <GamesErrorState onRetry={onRetry} />;
   } else {
     content = (
       <>
@@ -101,7 +102,10 @@ export default function MyGamesScreen(): React.ReactNode {
           onOpponentSelect={setSelectedOpponent}
         />
         {games.length === 0 ? (
-          <><GamesEmptyState /><RefreshEmptyAction onRefresh={onRefresh} refreshScope={JSON.stringify([leagueFilter, resultFilter, selectedPartner, selectedOpponent])} refreshLabel="games" /></>
+          <RefreshScrollView testID="games-empty-scroll" contentContainerStyle={{ flexGrow: 1 }}
+            onRefresh={onRefresh} refreshScope={refreshScope} refreshLabel="games">
+            <GamesEmptyState />
+          </RefreshScrollView>
         ) : (
           <RefreshFlatList<HistoryItem>
             testID="games-list"
@@ -135,7 +139,8 @@ export default function MyGamesScreen(): React.ReactNode {
             }}
             contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 100 }}
             onRefresh={onRefresh}
-          refreshScope={JSON.stringify([leagueFilter, resultFilter, selectedPartner, selectedOpponent])}
+            refreshScope={refreshScope}
+            refreshLabel="games"
           />
         )}
       </>

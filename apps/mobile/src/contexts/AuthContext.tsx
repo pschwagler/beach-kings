@@ -44,6 +44,7 @@ interface User {
   readonly auth_provider: string;
   /** True when the user has a password set (false for OAuth-only accounts). */
   readonly has_password: boolean;
+  readonly needs_signin_email?: boolean;
   /** Whether the user has a Google account linked. */
   readonly google_connected: boolean;
   /** Whether the user has an Apple account linked. */
@@ -215,6 +216,7 @@ function parseUserResponse(
     is_verified: userData.is_verified,
     auth_provider: userData.auth_provider ?? 'phone',
     has_password: userData.has_password !== false,
+    needs_signin_email: userData.needs_signin_email === true,
     google_connected: userData.google_connected ?? false,
     apple_connected: userData.apple_connected ?? false,
     profile_is_private: userData.profile_is_private ?? false,
