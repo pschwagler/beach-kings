@@ -21,6 +21,7 @@ interface InputProps {
   readonly onChangeText: (text: string) => void;
   readonly onBlur?: () => void;
   readonly placeholder?: string;
+  readonly accessibilityLabel?: string;
   readonly secureTextEntry?: boolean;
   readonly showPasswordToggle?: boolean;
   readonly keyboardType?: TextInputProps['keyboardType'];
@@ -40,6 +41,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input(
     onChangeText,
     onBlur,
     placeholder,
+    accessibilityLabel = placeholder,
     secureTextEntry,
     showPasswordToggle = false,
     keyboardType,
@@ -91,7 +93,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input(
         onSubmitEditing={onSubmitEditing}
         blurOnSubmit={blurOnSubmit}
         textContentType={textContentType}
-        accessibilityLabel={placeholder}
+        accessibilityLabel={accessibilityLabel}
       />
     );
   }
@@ -125,7 +127,7 @@ const Input = forwardRef<TextInput, InputProps>(function Input(
         onSubmitEditing={onSubmitEditing}
         blurOnSubmit={blurOnSubmit}
         textContentType={textContentType}
-        accessibilityLabel={placeholder}
+        accessibilityLabel={accessibilityLabel}
       />
       <Pressable
         onPress={() => setPasswordVisible((v) => !v)}

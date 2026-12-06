@@ -338,6 +338,30 @@ describe('ScoreGameScreen — scoreboard', () => {
     expect(screen.getByTestId('scoreboard')).toBeTruthy();
   });
 
+  it('stacks the keyboard scoreboard on narrow screens and keeps team slots selectable', async () => {
+    useWindowDimensionsSpy.mockReturnValue({
+      width: 375,
+      height: 720,
+      scale: 2,
+      fontScale: 1,
+    });
+
+    renderScoreGame();
+    await waitFor(() => expect(screen.getByTestId('roster-chip-10')).toBeTruthy());
+
+    const search = screen.getByTestId('roster-search-input');
+    fireEvent(search, 'focus');
+    expect(screen.getByTestId('compact-team-summaries')).toHaveProp('className', 'flex-col');
+    expect(screen.getByTestId('roster-results')).toHaveProp('keyboardDismissMode', 'none');
+
+    fireEvent.press(screen.getByTestId('compact-slot-team2-0'));
+    fireEvent.press(screen.getByTestId('roster-chip-10'));
+    const seatedPlayer = screen.getByLabelText('first player for Team 2, C. Gulla');
+    expect(screen.queryByTestId('roster-chip-10')).toBeNull();
+    fireEvent.press(seatedPlayer);
+    expect(seatedPlayer).toHaveAccessibilityState({ selected: true });
+  });
+
   it('keeps the complete roster-to-score task scrollable and actionable with accessibility text', async () => {
     useWindowDimensionsSpy.mockReturnValue({
       width: 393,
@@ -619,6 +643,7 @@ describe('ScoreGameScreen — roster picker', () => {
 
     // League membership is conveyed by a pill, not a bucket section.
     expect(screen.getByTestId('roster-pill-in_league')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add Liam League, In league' })).toBeEnabled();
 
     // Single ranked list: the higher-scored league member renders first.
     const rowOrder = screen
@@ -632,7 +657,7 @@ describe('ScoreGameScreen — roster picker', () => {
     // variant) so this player renders the same color here as everywhere else.
     // 901 % 6 === 1 → second variety entry (#fed7aa).
     expect(
-      StyleSheet.flatten(screen.getByLabelText('Liam League').props.style),
+      StyleSheet.flatten(screen.getByTestId('roster-avatar-901').props.style),
     ).toEqual(expect.objectContaining({ backgroundColor: '#fed7aa' }));
   });
 });

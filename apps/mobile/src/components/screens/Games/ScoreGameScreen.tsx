@@ -313,7 +313,7 @@ export default function ScoreGameScreen({
   sessionLabel,
   headerTitle,
 }: ScoreGameScreenProps = {}): React.ReactNode {
-  const { fontScale } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
   // Match the app's established large-text breakpoint. At this scale, trade
   // vertical chrome for roster space before the four-player task is blocked.
   const usesAccessibilityLayout = fontScale >= 1.6;
@@ -679,6 +679,8 @@ export default function ScoreGameScreen({
         ? "Edit Game"
         : "Add Game";
   const navSubtitle = buildNavSubtitle(gameNumber, sessionLabel, leagueId);
+  const stackSearchTeams = isBuilding && searchFocused && (width <= 375 || fontScale > 1.2);
+  const scrollBoardWithRoster = isBuilding && (usesAccessibilityLayout || stackSearchTeams);
 
   const scoreBoard = (
     <ScoreBoard
@@ -689,7 +691,7 @@ export default function ScoreGameScreen({
       isBuilding={isBuilding}
       activeSlot={effectiveActiveSlot}
       compact={searchFocused || usesAccessibilityLayout}
-      compactStacked={usesAccessibilityLayout}
+      compactStacked={usesAccessibilityLayout || stackSearchTeams}
       activeScoreTeam={effectiveActiveScoreTeam}
       onScoreTeamPress={handleScoreTeamPress}
       onSlotPress={handleSlotPress}
@@ -721,13 +723,14 @@ export default function ScoreGameScreen({
   } else {
     const scoreEntry = (
       <>
-        {/* Scoreboard — fixed at top. Collapses to a compact strip while the
-            search is focused so the keyboard doesn't hide the results. */}
-        {isBuilding && scoreBoard}
+        {/* On constrained layouts the board scrolls so the keyboard and
+            team rows leave room for search results. */}
+        {isBuilding && !scrollBoardWithRoster && scoreBoard}
 
         {/* Roster picker — only visible in building mode */}
         {isBuilding && (
           <RosterPicker
+            scoreboard={scrollBoardWithRoster ? scoreBoard : undefined}
             roster={filteredRoster}
             team1={team1}
             team2={team2}

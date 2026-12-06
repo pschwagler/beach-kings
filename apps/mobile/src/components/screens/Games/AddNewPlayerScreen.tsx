@@ -52,6 +52,7 @@ function splitPrefillName(raw: string): { first: string; last: string } {
 // ---------------------------------------------------------------------------
 
 interface SelectChipProps {
+  readonly accessibilityLabel: string;
   readonly label: string;
   readonly active: boolean;
   readonly onPress: () => void;
@@ -64,6 +65,7 @@ interface SelectChipProps {
  * forward testID).
  */
 function SelectChip({
+  accessibilityLabel,
   label,
   active,
   onPress,
@@ -78,7 +80,7 @@ function SelectChip({
       }`}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
     >
       <AppText
         className={`text-sm font-medium ${
@@ -269,9 +271,9 @@ export default function AddNewPlayerScreen(): React.ReactNode {
 
         {/* First Name */}
         <View className="mb-md">
-          <AppText className="text-xs font-bold text-muted uppercase tracking-wide mb-xs">
+          <AppText className="text-subhead font-bold text-default uppercase tracking-wide mb-xs">
             First Name{' '}
-            <AppText className="text-danger normal-case font-normal text-xs">
+            <AppText className="text-caption text-danger normal-case font-semibold tracking-normal">
               *
             </AppText>
           </AppText>
@@ -280,6 +282,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
             value={first}
             onChangeText={setFirst}
             placeholder="First name"
+            accessibilityLabel="First name, required"
             autoCapitalize="words"
             autoComplete="name-given"
             returnKeyType="next"
@@ -290,9 +293,9 @@ export default function AddNewPlayerScreen(): React.ReactNode {
 
         {/* Last Name */}
         <View className="mb-md">
-          <AppText className="text-xs font-bold text-muted uppercase tracking-wide mb-xs">
+          <AppText className="text-subhead font-bold text-default uppercase tracking-wide mb-xs">
             Last Name{' '}
-            <AppText className="text-tertiary normal-case font-normal text-xs">
+            <AppText className="text-caption text-muted normal-case font-normal tracking-normal">
               (optional)
             </AppText>
           </AppText>
@@ -302,6 +305,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
             value={last}
             onChangeText={setLast}
             placeholder="Last name"
+            accessibilityLabel="Last name, optional"
             autoCapitalize="words"
             autoComplete="name-family"
             returnKeyType="done"
@@ -313,9 +317,9 @@ export default function AddNewPlayerScreen(): React.ReactNode {
 
         {/* Level chips */}
         <View className="mb-md">
-          <AppText className="text-xs font-bold text-muted uppercase tracking-wide mb-xs">
+          <AppText className="text-subhead font-bold text-default uppercase tracking-wide mb-xs">
             Level{' '}
-            <AppText className="text-tertiary normal-case font-normal text-xs">
+            <AppText className="text-caption text-muted normal-case font-normal tracking-normal">
               (optional)
             </AppText>
           </AppText>
@@ -325,6 +329,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
                 key={opt.value}
                 testID={`add-new-player-level-${opt.value}`}
                 label={opt.label}
+                accessibilityLabel={`Level, ${opt.label}`}
                 active={level === opt.value}
                 onPress={() => handleLevelPress(opt.value as SkillLevel)}
               />
@@ -334,18 +339,19 @@ export default function AddNewPlayerScreen(): React.ReactNode {
 
         {/* Gender chips */}
         <View className="mb-lg">
-          <AppText className="text-xs font-bold text-muted uppercase tracking-wide mb-xs">
+          <AppText className="text-subhead font-bold text-default uppercase tracking-wide mb-xs">
             Gender{' '}
-            <AppText className="text-tertiary normal-case font-normal text-xs">
+            <AppText className="text-caption text-muted normal-case font-normal tracking-normal">
               (optional)
             </AppText>
           </AppText>
-          <View className="flex-row gap-xs">
+          <View className="flex-row flex-wrap gap-xs">
             {GENDER_OPTIONS.map((opt) => (
               <SelectChip
                 key={opt.value}
                 testID={`add-new-player-gender-${opt.value}`}
                 label={opt.label}
+                accessibilityLabel={`Gender, ${opt.label}`}
                 active={gender === opt.value}
                 onPress={() => handleGenderPress(opt.value as PlayerGender)}
               />
