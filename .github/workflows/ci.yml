@@ -161,7 +161,7 @@ jobs:
       - name: Upload backend diagnostics
         timeout-minutes: 1
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-diagnostics-shard-${{ matrix.shard }}
           path: |
@@ -174,7 +174,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Upload shard coverage data
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-coverage-data-${{ matrix.shard }}
           path: .coverage
@@ -226,7 +226,7 @@ jobs:
 
       - name: Upload coverage report
         if: ${{ !cancelled() && needs.test-backend-shard.result == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-coverage
           path: apps/backend/coverage.xml

@@ -64,7 +64,7 @@ jobs:
             deployment/provider-promotion-cert.pem
 
       - name: Upload encrypted provider configuration
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: provider-config-${{ github.run_id }}
           path: ${{ runner.temp }}/provider.env.cms
