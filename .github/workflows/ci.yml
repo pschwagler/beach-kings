@@ -204,7 +204,7 @@ jobs:
           cache-dependency-path: requirements-coverage.txt
 
       - name: Download shard coverage data
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: backend-coverage-data-*
           path: coverage-input
