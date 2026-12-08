@@ -10,10 +10,17 @@ import { layoutStandingsImage, StandingsImageTooLarge, type StandingsImageInput,
 const COPY_FAILED = 'Could not copy standings. Try again.';
 const COPY_TIMEOUT_MS = 10000;
 
-function renderPng(svg: Svg, image: StandingsImageLayout, onResult: (png: string | null) => void) {
+function captureSize(image: StandingsImageLayout) {
   // SVG's iOS renderer takes points and multiplies by the screen scale.
   // Android takes pixels directly. Round down so the pixel budget still holds.
   const density = Platform.OS === 'ios' ? PixelRatio.get() : 1;
+  return {
+    width: Math.floor(image.width * image.scale / density),
+    height: Math.floor(image.height * image.scale / density),
+  };
+}
+
+function renderPng(svg: Svg, size: ReturnType<typeof captureSize>, onResult: (png: string | null) => void) {
   let finished = false;
   const finish = (png: string | null) => {
     if (finished) return;
@@ -23,10 +30,7 @@ function renderPng(svg: Svg, image: StandingsImageLayout, onResult: (png: string
   };
   const timeout = setTimeout(() => finish(null), COPY_TIMEOUT_MS);
   try {
-    svg.toDataURL((png) => finish(png?.startsWith('iVBORw0KGgo') ? png : null), {
-      width: Math.floor(image.width * image.scale / density),
-      height: Math.floor(image.height * image.scale / density),
-    });
+    svg.toDataURL((png) => finish(png?.startsWith('iVBORw0KGgo') ? png : null), size);
   } catch {
     finish(null);
   }
@@ -50,6 +54,7 @@ export default function CopyStandingsImage(input: StandingsImageInput): React.Re
   const [image, setImage] = useState<StandingsImageLayout | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
   const canvasRef = useRef<Svg>(null);
+  const [canvasReady, setCanvasReady] = useState(false);
   const busy = image != null;
 
   useEffect(() => {
@@ -60,12 +65,17 @@ export default function CopyStandingsImage(input: StandingsImageInput): React.Re
       setStatus(result);
       announceStatus(result);
       setImage(null);
+      setCanvasReady(false);
     };
+    if (!canvasReady) {
+      const timeout = setTimeout(() => complete({ message: COPY_FAILED, error: true }), COPY_TIMEOUT_MS);
+      return () => clearTimeout(timeout);
+    }
     if (!canvasRef.current) {
       complete({ message: COPY_FAILED, error: true });
       return;
     }
-    const cancel = renderPng(canvasRef.current, image, (png) => {
+    const cancel = renderPng(canvasRef.current, captureSize(image), (png) => {
       if (!active) return;
       if (!png) {
         complete({ message: COPY_FAILED, error: true });
@@ -80,7 +90,7 @@ export default function CopyStandingsImage(input: StandingsImageInput): React.Re
       active = false;
       cancel();
     };
-  }, [image]);
+  }, [image, canvasReady]);
 
   const handleCopy = () => {
     if (busy) return;
@@ -122,8 +132,10 @@ export default function CopyStandingsImage(input: StandingsImageInput): React.Re
       )}
       {image && (
         <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-          style={{ position: 'absolute', right: 0, bottom: 0, opacity: 0.001 }}>
-          <StandingsImageCanvas canvasRef={canvasRef} image={image} palette={palette} />
+          style={{ position: 'absolute', right: 0, bottom: 0, width: 1, height: 1,
+            overflow: 'hidden', opacity: Platform.OS === 'ios' ? 0 : 0.001 }}>
+          <StandingsImageCanvas canvasRef={canvasRef} image={image} palette={palette}
+            size={captureSize(image)} onLayout={() => setCanvasReady(true)} />
         </View>
       )}
     </View>

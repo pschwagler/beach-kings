@@ -1,4 +1,5 @@
 import React from 'react';
+import { Platform } from 'react-native';
 import Svg, { G, Rect, Text } from 'react-native-svg';
 import type { PaletteColors } from '@/theme/usePaletteColors';
 import { standingsImageStyle, type StandingsImageLayout } from './standingsImageLayout';
@@ -9,13 +10,19 @@ interface Props {
   readonly canvasRef: React.RefObject<Svg | null>;
   readonly image: StandingsImageLayout;
   readonly palette: PaletteColors;
+  readonly size: { readonly width: number; readonly height: number };
+  readonly onLayout: () => void;
 }
 
-export default function StandingsImageCanvas({ canvasRef, image, palette }: Props): React.ReactNode {
+export default function StandingsImageCanvas({ canvasRef, image, palette, size, onLayout }: Props): React.ReactNode {
   const { width, height, headerTop, headerHeight, title, context, headers, cells, rows } = image;
   const contextTop = PADDING + title.length * 30;
+  // iOS draws using the native view bounds even with explicit capture options.
+  // Android renders into the requested bitmap and only needs a mounted preview.
+  const viewSize = Platform.OS === 'ios' ? size : { width: 1, height: 1 };
   return (
-    <Svg ref={canvasRef} width={1} height={1} viewBox={`0 0 ${width} ${height}`}>
+    <Svg ref={canvasRef} onLayout={onLayout} width={viewSize.width} height={viewSize.height}
+      viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
       <Rect width={width} height={height} fill={palette.bgSurface} />
       {title.map((line, index) => {
         const y = PADDING + TITLE_SIZE + index * 30;

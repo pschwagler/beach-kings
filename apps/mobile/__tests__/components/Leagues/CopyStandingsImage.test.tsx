@@ -11,9 +11,10 @@ jest.mock('expo-clipboard', () => ({ setImageAsync: jest.fn() }));
 jest.mock('@/contexts/ThemeContext', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/components/screens/Leagues/StandingsImageCanvas', () => ({
   __esModule: true,
-  default: ({ canvasRef }: { canvasRef: { current: unknown } }) => {
+  default: ({ canvasRef, onLayout }: { canvasRef: { current: unknown }; onLayout: () => void }) => {
     require('react').useLayoutEffect(() => {
       canvasRef.current = { toDataURL: mockToDataURL };
+      onLayout();
       return () => { canvasRef.current = null; };
     }, [canvasRef]);
     return null;
