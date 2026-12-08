@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Matches (Games) tab.
  *
@@ -269,8 +270,8 @@ export function useLeagueMatchesTab(
         allGamesQuery.isFetchingNextPage;
   const isError =
     mode === 'mine'
-      ? myGamesQuery.isError
-      : allGamesQuery.isError || leagueSessionsQuery.isError;
+      ? shouldShowQueryError(myGamesQuery)
+      : shouldShowQueryError(allGamesQuery) || shouldShowQueryError(leagueSessionsQuery);
 
   return {
     mode,

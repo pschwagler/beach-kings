@@ -11,7 +11,16 @@
 
 import React from 'react';
 import { Alert } from 'react-native';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
+
+let mockUserId: number | null;
+jest.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    isAuthenticated: mockUserId != null,
+    user: mockUserId == null ? null : { id: mockUserId, moderation_status: 'active' },
+  }),
+}));
 
 const mockBack = jest.fn();
 const mockPush = jest.fn();
@@ -102,6 +111,8 @@ import FeedbackRoute from '../../../../app/(stack)/settings/feedback';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockUserId = 7;
+  onlineManager.setOnline(true);
 });
 
 describe('FeedbackScreen — render', () => {
@@ -133,7 +144,7 @@ describe('FeedbackScreen — actions', () => {
     fireEvent.changeText(screen.getByTestId('feedback-input'), '  App is great!  ');
     fireEvent.press(screen.getByTestId('feedback-submit-btn'));
     await waitFor(() => {
-      expect(mockSubmitFeedback).toHaveBeenCalledWith('App is great!');
+      expect(mockSubmitFeedback).toHaveBeenCalledWith('App is great!', undefined, expect.any(AbortSignal));
     });
     await waitFor(() => {
       expect(mockBack).toHaveBeenCalled();
@@ -150,5 +161,48 @@ describe('FeedbackScreen — actions', () => {
       expect(screen.getByTestId('feedback-error')).toBeTruthy();
     });
     expect(mockBack).not.toHaveBeenCalled();
+  });
+
+  it('keeps the draft editable offline and waits for a manual retry', async () => {
+    mockSubmitFeedback.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+    mockSubmitFeedback.mockResolvedValueOnce({ id: 1 });
+    render(<FeedbackRoute />);
+    fireEvent.changeText(screen.getByTestId('feedback-input'), 'Synthetic draft');
+    fireEvent.press(screen.getByTestId('feedback-submit-btn'));
+    await screen.findByText('Feedback couldn’t be sent. Check your connection, then tap Send to retry.');
+
+    act(() => onlineManager.setOnline(false));
+    expect(screen.getByTestId('offline-banner')).toBeVisible();
+    expect(screen.getByDisplayValue('Synthetic draft')).toBeVisible();
+    fireEvent.changeText(screen.getByTestId('feedback-input'), 'Edited synthetic draft');
+    expect(screen.getByTestId('feedback-submit-btn')).toBeDisabled();
+    fireEvent.press(screen.getByTestId('feedback-submit-btn'));
+
+    act(() => onlineManager.setOnline(true));
+    expect(screen.queryByTestId('offline-banner')).toBeNull();
+    expect(screen.getByDisplayValue('Edited synthetic draft')).toBeVisible();
+    expect(mockSubmitFeedback).toHaveBeenCalledTimes(1);
+    expect(mockBack).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByTestId('feedback-submit-btn'));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(mockSubmitFeedback).toHaveBeenLastCalledWith('Edited synthetic draft', undefined, expect.any(AbortSignal));
+  });
+
+  it('discards a previous account’s draft and ignores its late submission result', async () => {
+    let resolveSubmission!: (value: { id: number }) => void;
+    mockSubmitFeedback.mockReturnValueOnce(new Promise(resolve => { resolveSubmission = resolve; }));
+    const { rerender } = render(<FeedbackRoute />);
+    fireEvent.changeText(screen.getByTestId('feedback-input'), 'Previous account draft');
+    fireEvent.press(screen.getByTestId('feedback-submit-btn'));
+    const signal = mockSubmitFeedback.mock.calls[0][2] as AbortSignal;
+
+    mockUserId = 8;
+    rerender(<FeedbackRoute />);
+    expect(signal.aborted).toBe(true);
+    expect(screen.getByTestId('feedback-input')).toHaveProp('value', '');
+    await act(async () => resolveSubmission({ id: 1 }));
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockAlert).not.toHaveBeenCalled();
   });
 });

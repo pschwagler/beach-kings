@@ -31,6 +31,7 @@ import MyStatsWidget from '@/components/home/MyStatsWidget';
 import EarlyReleaseFeedback from '@/components/home/EarlyReleaseFeedback';
 import TournamentsHomeSection from '@/components/home/TournamentsHomeSection';
 import { tournamentQueries } from '@/features/tournaments/queries';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useFeatureFlag } from '@/features/feature-flags/queries';
 import { registerRootTabScroll } from '@/lib/rootTabScroll';
 
@@ -146,16 +147,16 @@ export default function HomeScreen(): React.ReactNode {
   const friendRequestsData = friendRequests.data ?? [];
   const activeSessionData = activeSession.data ?? null;
   const playerDependencyError =
-    player.data === undefined && player.isError;
+    shouldShowQueryError(player);
   const leadPending =
     isActivelyPending(activeSession) ||
-    (activeSession.isSuccess &&
+    (activeSession.data !== undefined && !shouldShowQueryError(activeSession) &&
       activeSessionData == null &&
       isActivelyPending(friendRequests));
   const friendRequestError =
-    activeSession.isSuccess &&
+    activeSession.data !== undefined && !shouldShowQueryError(activeSession) &&
     activeSessionData == null &&
-    friendRequests.isError;
+    shouldShowQueryError(friendRequests);
 
   const firstName =
     playerData?.first_name ?? playerData?.name?.split(' ')[0] ?? 'Player';
@@ -173,7 +174,7 @@ export default function HomeScreen(): React.ReactNode {
   const profilePercent = computeProfilePercent(playerData);
   const leadState = resolveHomeLeadState({
     activeSession: activeSessionData,
-    activeSessionError: activeSession.isError,
+    activeSessionError: activeSessionData != null ? activeSession.isError : shouldShowQueryError(activeSession),
     friendRequests: friendRequestsData,
     profileComplete,
     profilePercent,
@@ -243,7 +244,7 @@ export default function HomeScreen(): React.ReactNode {
                 />
               ) : isActivelyPending(matches) ? (
                 <HomeSectionSkeleton label="recent games" />
-              ) : matches.isError ? (
+              ) : shouldShowQueryError(matches) ? (
                 <SectionError
                   message="Could not load your recent games."
                   onRetry={() => void matches.refetch()}
@@ -261,7 +262,7 @@ export default function HomeScreen(): React.ReactNode {
               />
               {isActivelyPending(leagues) ? (
                 <HomeSectionSkeleton label="leagues" />
-              ) : leagues.isError ? (
+              ) : shouldShowQueryError(leagues) ? (
                 <SectionError
                   message="Could not load your leagues."
                   onRetry={() => void leagues.refetch()}
@@ -277,7 +278,7 @@ export default function HomeScreen(): React.ReactNode {
             {canFetchTournaments && <TournamentsHomeSection
               events={tournaments.data ?? []}
               isPending={tournaments.isPending}
-              isError={tournaments.isError}
+              isError={shouldShowQueryError(tournaments)}
               onRetry={() => { void tournaments.refetch(); }}
               onViewAll={() => router.push(routes.tournaments())}
               onCreate={() => router.push(routes.createTournament())}
@@ -333,7 +334,7 @@ export default function HomeScreen(): React.ReactNode {
                 />
               ) : isActivelyPending(courts) ? (
                 <HomeSectionSkeleton label="nearby courts" />
-              ) : courts.isError ? (
+              ) : shouldShowQueryError(courts) ? (
                 <SectionError
                   message="Could not load nearby courts."
                   onRetry={() => void courts.refetch()}

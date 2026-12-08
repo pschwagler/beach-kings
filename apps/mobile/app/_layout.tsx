@@ -3,10 +3,12 @@ import '../global.css';
 import React, { useEffect, useCallback, useMemo } from 'react';
 import { Stack, SplashScreen, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import AuthProvider from '@/contexts/AuthContext';
+import AuthProvider, { useAuth } from '@/contexts/AuthContext';
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import SigninEmailPrompt from '@/features/auth/SigninEmailPrompt';
 import ThemeProvider, { useTheme } from '@/contexts/ThemeContext';
 import { NotificationTransport } from '@/features/notifications';
@@ -30,6 +32,8 @@ SplashScreen.preventAutoHideAsync();
  */
 function RootLayoutInner({ onReady }: { readonly onReady: () => void }): React.ReactNode {
   const { isDark } = useTheme();
+  const { isAuthenticated, user } = useAuth();
+  const { top } = useSafeAreaInsets();
   const pathname = usePathname();
 
   useEffect(() => {
@@ -43,6 +47,9 @@ function RootLayoutInner({ onReady }: { readonly onReady: () => void }): React.R
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      {isAuthenticated && user?.moderation_status === 'active' && pathname !== '/settings/feedback' && (
+        <OfflineBanner topInset={top} />
+      )}
       {/*
         Root stack. Making the root a real <Stack> (not a bare <Slot />) is what
         gives the app a single, shared back-history: pushing a `(stack)` detail

@@ -6,6 +6,7 @@ import {
   createQueryClient,
   subscribeQueryLifecycle,
 } from '@/infrastructure/query/client';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 
 jest.mock('expo-device', () => ({ isDevice: false }));
 jest.mock('@react-native-community/netinfo', () => ({
@@ -70,5 +71,31 @@ test.each(['physical iOS device', 'Android', 'release iOS simulator'])(
     unsubscribe = undefined;
     expect(stopNetwork).toHaveBeenCalledTimes(1);
     expect(remove).toHaveBeenCalled();
+  },
+);
+
+test.each([401, 403, 404])(
+  'keeps cached data through a transport failure, but never restores it after HTTP %s',
+  async (status) => {
+    onlineManager.setOnline(true);
+    const client = createQueryClient();
+    const queryKey = ['private', 7, 'example'];
+    const networkError = Object.assign(new Error('Network Error'), { isAxiosError: true });
+    const accessError = Object.assign(new Error('Access denied'), { response: { status } });
+    const refetch = (error: Error) => client.fetchQuery({
+      queryKey, queryFn: async () => { throw error; }, retry: false, staleTime: 0,
+    });
+    client.setQueryData(queryKey, { name: 'Cached content' });
+
+    await expect(refetch(networkError)).rejects.toBe(networkError);
+    expect(client.getQueryData(queryKey)).toEqual({ name: 'Cached content' });
+    expect(shouldShowQueryError({ data: client.getQueryData(queryKey), error: networkError, isError: true })).toBe(false);
+
+    await expect(refetch(accessError)).rejects.toBe(accessError);
+    expect(client.getQueryData(queryKey)).toBeUndefined();
+    await expect(refetch(networkError)).rejects.toBe(networkError);
+    expect(client.getQueryData(queryKey)).toBeUndefined();
+    expect(shouldShowQueryError({ data: client.getQueryData(queryKey), error: networkError, isError: true })).toBe(true);
+    client.clear();
   },
 );

@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Player Stats view.
  *
@@ -99,7 +100,7 @@ export function useLeagueStatsTab(
   // preventing a false error/empty-state flash for zero-season leagues. Excludes
   // the seasons-query-error case: if the seasons fetch failed the effect never
   // runs, so we must surface the error rather than spin forever.
-  const isUninitialised = selectedSeasonId === null && !seasonsQuery.isError;
+  const isUninitialised = selectedSeasonId === null && !shouldShowQueryError(seasonsQuery);
 
   const onSelectSeason = useCallback((id: number | null) => {
     setSelectedSeasonId(id ?? 'all');
@@ -120,7 +121,7 @@ export function useLeagueStatsTab(
   return {
     stats,
     isLoading: isUninitialised || statsQuery.isLoading || seasonsQuery.isLoading,
-    isError: statsQuery.isError || seasonsQuery.isError,
+    isError: shouldShowQueryError(statsQuery) || shouldShowQueryError(seasonsQuery),
     innerTab,
     // Map internal 'all' sentinel back to null for the stable public interface.
     selectedSeasonId: selectedSeasonId === 'all' ? null : selectedSeasonId,

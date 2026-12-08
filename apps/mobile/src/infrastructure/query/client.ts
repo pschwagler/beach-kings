@@ -2,16 +2,27 @@ import NetInfo from '@react-native-community/netinfo';
 import {
   focusManager,
   onlineManager,
+  QueryCache,
   QueryClient,
 } from '@tanstack/react-query';
 import { AppState, Platform } from 'react-native';
 import * as Device from 'expo-device';
 import { queryRetryDelay, shouldRetryQuery } from './retryPolicy';
+import { isAccessRevokedError } from '@/lib/apiError';
 
 const QUERY_GC_TIME = process.env.NODE_ENV === 'test' ? Infinity : 5 * 60_000;
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
+    queryCache: new QueryCache({
+      onError: (error, query) => {
+        // Once the server denies access, a later transport failure must never
+        // make the previous snapshot available again.
+        if (isAccessRevokedError(error) && query.state.data !== undefined) {
+          query.setState({ data: undefined, dataUpdatedAt: 0 });
+        }
+      },
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

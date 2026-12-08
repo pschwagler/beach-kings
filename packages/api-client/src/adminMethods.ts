@@ -8,8 +8,8 @@ export function createAdminMethods(api: AxiosInstance) {
     // Feedback
     // -----------------------------------------------------------------------
 
-    async submitFeedback(feedback: string, email?: string) {
-      const response = await api.post('/api/feedback', { feedback_text: feedback, email: email || undefined });
+    async submitFeedback(feedback: string, email?: string, signal?: AbortSignal) {
+      const response = await api.post('/api/feedback', { feedback_text: feedback, email: email || undefined }, { signal });
       return response.data;
     },
 
