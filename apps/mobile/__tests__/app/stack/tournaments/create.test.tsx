@@ -4,9 +4,9 @@ import { Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TournamentCreateRoute from '../../../../app/(stack)/tournament/create';
+import { serializeTournamentStart } from '@/features/tournaments/presentation';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
-import { serializeTournamentStart } from '@/features/tournaments/presentation';
 import { tournamentFixture } from '../../../../test-support/tournamentFixture';
 
 let mockParams: { edit?: string } = {};
