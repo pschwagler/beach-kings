@@ -22,6 +22,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 
 import TopNav from '@/components/ui/TopNav';
 import OfflineBanner from '@/components/ui/OfflineBanner';
@@ -30,6 +31,7 @@ import { getQueryErrorKind } from '@/infrastructure/query/retryPolicy';
 import { hapticMedium } from '@/utils/haptics';
 import { api } from '@/lib/api';
 import { usePaletteColors } from '@/theme/usePaletteColors';
+import { useFeedbackDraft } from './FeedbackDraftContext';
 
 const MAX_LENGTH = 2000;
 const INPUT_MIN_HEIGHT = 180;
@@ -39,7 +41,7 @@ export default function FeedbackScreen(): React.ReactNode {
   const router = useRouter();
   const palette = usePaletteColors();
   const isOnline = useIsOnline();
-  const [text, setText] = useState('');
+  const { text, setText } = useFeedbackDraft();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputHeight, setInputHeight] = useState(INPUT_MIN_HEIGHT);
@@ -49,13 +51,20 @@ export default function FeedbackScreen(): React.ReactNode {
     submission.current?.abort();
   }, []);
 
+  const allowRemoval = usePreventRemove(text.length > 0, ({ repeat }) => {
+    setText('');
+    repeat();
+  });
+
   const trimmed = text.trim();
   const canSubmit = trimmed.length > 0 && !isSubmitting && isOnline;
 
   const handleCancel = useCallback(() => {
     Keyboard.dismiss();
+    setText('');
+    allowRemoval();
     router.back();
-  }, [router]);
+  }, [allowRemoval, router, setText]);
 
   const handleSubmit = useCallback(async () => {
     if (!trimmed || submission.current || !onlineManager.isOnline()) return;
@@ -67,6 +76,8 @@ export default function FeedbackScreen(): React.ReactNode {
     try {
       await api.submitFeedback(trimmed, undefined, controller.signal);
       if (controller.signal.aborted) return;
+      setText('');
+      allowRemoval();
       void hapticMedium();
       Alert.alert('Thanks!', 'Your feedback has been submitted.');
       router.back();
@@ -78,7 +89,7 @@ export default function FeedbackScreen(): React.ReactNode {
       submission.current = null;
       setIsSubmitting(false);
     }
-  }, [trimmed, router]);
+  }, [allowRemoval, trimmed, router, setText]);
 
   return (
     <SafeAreaView
@@ -125,7 +136,7 @@ export default function FeedbackScreen(): React.ReactNode {
           </Pressable>
         }
       />
-      <OfflineBanner />
+      <OfflineBanner message="You’re offline. Reconnect to send your feedback." />
 
       <KeyboardAvoidingView
         className="flex-1"

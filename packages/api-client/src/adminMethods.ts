@@ -1,5 +1,7 @@
 import type { AxiosInstance } from 'axios';
 
+const FEEDBACK_TIMEOUT_MS = 15_000;
+
 /** API methods for the Feedback, admin, and health domain. */
 export function createAdminMethods(api: AxiosInstance) {
   return {
@@ -9,7 +11,11 @@ export function createAdminMethods(api: AxiosInstance) {
     // -----------------------------------------------------------------------
 
     async submitFeedback(feedback: string, email?: string, signal?: AbortSignal) {
-      const response = await api.post('/api/feedback', { feedback_text: feedback, email: email || undefined }, { signal });
+      const response = await api.post(
+        '/api/feedback',
+        { feedback_text: feedback, email: email || undefined },
+        { signal, timeout: FEEDBACK_TIMEOUT_MS },
+      );
       return response.data;
     },
 
