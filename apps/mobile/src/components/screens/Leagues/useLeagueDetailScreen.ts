@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Detail orchestrator screen.
  *
@@ -134,7 +135,7 @@ export function useLeagueDetailScreen(
   const inviteResponses = useLeagueInviteResponses(userId);
 
   const detail = detailQuery.data ?? null;
-  const canViewPicture = userId > 0 && !detailQuery.isError
+  const canViewPicture = userId > 0 && !shouldShowQueryError(detailQuery)
     && (detail?.user_role === "admin" || detail?.user_role === "member");
   const pictureManagement = useLeaguePicture(
     userId, Number(leagueId), canViewPicture && detail?.user_role === "admin", canViewPicture,
@@ -297,10 +298,10 @@ export function useLeagueDetailScreen(
     onRetrySessionAction: () => { void sessionsQuery.refetch(); },
     leagueId,
     detail,
-    picture: canViewPicture && !pictureQuery.isError ? pictureQuery.data : undefined,
+    picture: canViewPicture && !shouldShowQueryError(pictureQuery) ? pictureQuery.data : undefined,
     pictureManagement,
     isLoading: detailQuery.isLoading,
-    isError: detailQuery.isError,
+    isError: shouldShowQueryError(detailQuery),
     errorTitle: detailError.title,
     errorDescription: detailError.description,
     activeTab,

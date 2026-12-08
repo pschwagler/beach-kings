@@ -1,8 +1,11 @@
 import React from 'react';
 import { Stack } from 'expo-router';
 import { FeedbackScreen } from '@/components/screens/Settings';
+import { useAuth } from '@/contexts/AuthContext';
 
 export default function FeedbackRoute(): React.ReactNode {
+  const { isAuthenticated, user } = useAuth();
+
   return (
     <>
       <Stack.Screen
@@ -12,7 +15,9 @@ export default function FeedbackRoute(): React.ReactNode {
           animation: 'slide_from_bottom',
         }}
       />
-      <FeedbackScreen />
+      {isAuthenticated && user?.moderation_status === 'active' && (
+        <FeedbackScreen key={user.id} />
+      )}
     </>
   );
 }

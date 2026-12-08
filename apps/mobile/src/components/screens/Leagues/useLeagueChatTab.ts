@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Chat tab.
  */
@@ -109,7 +110,7 @@ export function useLeagueChatTab(
   return {
     messages: chatQuery.data ?? [],
     isLoading: chatQuery.isLoading,
-    isError: chatQuery.isError,
+    isError: shouldShowQueryError(chatQuery),
     messageText,
     isSending,
     sendError,

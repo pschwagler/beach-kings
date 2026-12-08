@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Sign Ups tab.
  *
@@ -117,7 +118,7 @@ export function useLeagueSignupsTab(leagueId: number | string): UseLeagueSignups
     events: rawSignups.map(mapSignupToEvent),
     schedule: rawSchedule,
     isLoading: signupsQuery.isLoading,
-    isError: signupsQuery.isError,
+    isError: shouldShowQueryError(signupsQuery),
     onSignUp,
     onDrop,
     pendingEventIds,

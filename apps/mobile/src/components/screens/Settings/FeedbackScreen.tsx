@@ -6,7 +6,8 @@
  * visible above the keyboard. Tap-anywhere-on-body dismisses the keyboard.
  */
 
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
+import { onlineManager } from '@tanstack/react-query';
 import AppText from '@/components/ui/AppText';
 import {
   View,
@@ -21,11 +22,16 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
+import { usePreventRemove } from 'expo-router/react-navigation';
 
 import TopNav from '@/components/ui/TopNav';
+import OfflineBanner from '@/components/ui/OfflineBanner';
+import { useIsOnline } from '@/infrastructure/query/useIsOnline';
+import { getQueryErrorKind } from '@/infrastructure/query/retryPolicy';
 import { hapticMedium } from '@/utils/haptics';
 import { api } from '@/lib/api';
 import { usePaletteColors } from '@/theme/usePaletteColors';
+import { useFeedbackDraft } from './FeedbackDraftContext';
 
 const MAX_LENGTH = 2000;
 const INPUT_MIN_HEIGHT = 180;
@@ -34,34 +40,56 @@ const INPUT_MAX_HEIGHT = 280;
 export default function FeedbackScreen(): React.ReactNode {
   const router = useRouter();
   const palette = usePaletteColors();
-  const [text, setText] = useState('');
+  const isOnline = useIsOnline();
+  const { text, setText } = useFeedbackDraft();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputHeight, setInputHeight] = useState(INPUT_MIN_HEIGHT);
+  const submission = useRef<AbortController | null>(null);
+
+  useLayoutEffect(() => () => {
+    submission.current?.abort();
+  }, []);
+
+  const allowRemoval = usePreventRemove(text.length > 0, ({ repeat }) => {
+    setText('');
+    repeat();
+  });
 
   const trimmed = text.trim();
-  const canSubmit = trimmed.length > 0 && !isSubmitting;
+  const canSubmit = trimmed.length > 0 && !isSubmitting && isOnline;
 
   const handleCancel = useCallback(() => {
     Keyboard.dismiss();
+    setText('');
+    allowRemoval();
     router.back();
-  }, [router]);
+  }, [allowRemoval, router, setText]);
 
   const handleSubmit = useCallback(async () => {
-    if (trimmed.length === 0 || isSubmitting) return;
+    if (!trimmed || submission.current || !onlineManager.isOnline()) return;
+    const controller = new AbortController();
+    submission.current = controller;
     Keyboard.dismiss();
     setIsSubmitting(true);
     setError(null);
     try {
-      await api.submitFeedback(trimmed);
+      await api.submitFeedback(trimmed, undefined, controller.signal);
+      if (controller.signal.aborted) return;
+      setText('');
+      allowRemoval();
       void hapticMedium();
       Alert.alert('Thanks!', 'Your feedback has been submitted.');
       router.back();
-    } catch {
-      setError('Could not submit feedback. Please try again.');
+    } catch (caught) {
+      if (controller.signal.aborted) return;
+      setError(getQueryErrorKind(caught) === 'network'
+        ? 'Feedback couldn’t be sent. Check your connection, then tap Send to retry.'
+        : 'Could not submit feedback. Please try again.');
+      submission.current = null;
       setIsSubmitting(false);
     }
-  }, [trimmed, isSubmitting, router]);
+  }, [allowRemoval, trimmed, router, setText]);
 
   return (
     <SafeAreaView
@@ -108,6 +136,7 @@ export default function FeedbackScreen(): React.ReactNode {
           </Pressable>
         }
       />
+      <OfflineBanner message="You’re offline. Reconnect to send your feedback." />
 
       <KeyboardAvoidingView
         className="flex-1"
@@ -156,7 +185,11 @@ export default function FeedbackScreen(): React.ReactNode {
             <View className="flex-row justify-between mt-sm">
               <View className="flex-1">
                 {error != null && (
-                  <AppText testID="feedback-error" className="text-danger text-sm">
+                  <AppText
+                    testID="feedback-error"
+                    accessibilityLiveRegion="polite"
+                    className="text-danger text-sm"
+                  >
                     {error}
                   </AppText>
                 )}
