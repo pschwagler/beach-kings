@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TournamentCreateRoute from '../../../../app/(stack)/tournament/create';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
+import { serializeTournamentStart } from '@/features/tournaments/presentation';
 import { tournamentFixture } from '../../../../test-support/tournamentFixture';
 
 let mockParams: { edit?: string } = {};
@@ -131,7 +132,7 @@ it('previews and saves the confirmed edit date with the existing local start tim
   expect(screen.getByTestId('tournament-calendar').props.value).toEqual(startsAt);
   fireEvent(screen.getByTestId('tournament-calendar'), 'valueChange', {}, nextDay);
   fireEvent.press(screen.getByLabelText('Done choosing date'));
-  const starts_at = new Date(2041, 0, 1, 9, 30).toISOString();
+  const starts_at = serializeTournamentStart(new Date(2041, 0, 1, 9, 30));
   await waitFor(() => expect(api.previewTeamTournament).toHaveBeenCalledWith(
     expect.objectContaining({ starts_at }),
   ));
