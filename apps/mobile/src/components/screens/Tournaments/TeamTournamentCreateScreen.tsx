@@ -263,9 +263,11 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
     setValidationError(null);
     try {
       const event = editing ? await update.mutateAsync({ id: editId, input: payload }) : await create.mutateAsync(payload);
-      setupGuard.allowNextNavigation();
-      if (editing && router.canGoBack()) router.back();
-      else router.replace(routes.seedTournament(event.id));
+      setupGuard.navigateAway(() => {
+        if (!editing) router.replace(routes.seedTournament(event.id));
+        else if (router.canGoBack()) router.back();
+        else router.replace(routes.tournament(event.id));
+      });
     } catch (error) {
       setValidationError(errorMessage(error));
     }
