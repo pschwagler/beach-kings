@@ -2,7 +2,6 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as Crypto from 'expo-crypto';
-import DateTimePicker, { type DateTimePickerEvent } from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -279,16 +278,8 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
     return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Edit setup" showBack /><ActivityIndicator color={palette.brandTeal} className="mt-8" /></SafeAreaView>;
   }
 
-  const changeDateTime = (event: DateTimePickerEvent, value?: Date) => {
-    if (Platform.OS === 'android') setPickerMode(null);
-    if (event.type !== 'set' || !value) return;
-    setStartsAt((current) => {
-      const next = new Date(current);
-      if (pickerMode === 'date') next.setFullYear(value.getFullYear(), value.getMonth(), value.getDate());
-      else next.setHours(value.getHours(), value.getMinutes(), 0, 0);
-      return next;
-    });
-  };
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
 
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top']} testID="tournament-create-screen">
@@ -358,8 +349,15 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
         if (!locationName.trim() && nextAddress) setLocationName(nextAddress.split(',')[0].slice(0, 160));
         setLocationPickerOpen(false);
       }} />}
-      {pickerMode && Platform.OS === 'android' && <DateTimePicker value={startsAt} mode={pickerMode} onChange={changeDateTime} minimumDate={pickerMode === 'date' ? new Date() : undefined} />}
-      {pickerMode && Platform.OS === 'ios' && <TournamentDateTimeSheet mode={pickerMode} value={startsAt} onClose={() => setPickerMode(null)} onConfirm={(value) => { setStartsAt(value); setPickerMode(null); }} />}
+      {pickerMode && (
+        <TournamentDateTimeSheet
+          mode={pickerMode}
+          value={startsAt}
+          minimumDate={pickerMode === 'date' ? today : undefined}
+          onClose={() => setPickerMode(null)}
+          onConfirm={(value) => { setStartsAt(value); setPickerMode(null); }}
+        />
+      )}
 
     </SafeAreaView>
   );

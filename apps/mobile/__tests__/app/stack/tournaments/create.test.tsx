@@ -37,7 +37,10 @@ jest.mock('@/components/screens/Tournaments/TournamentPlayerPicker', () => ({ vi
   const { Pressable, Text } = require('react-native');
   return visible ? <><Text>{`Team ${teamNumber}${partner ? `: Partner for ${partner.name}` : ": First player"}`}</Text><Pressable testID="select-next-player" onPress={() => { mockNextPlayer += 1; onSelect({ id: mockNextPlayer, name: `Player ${mockNextPlayer}` }); }}><Text>Select player</Text></Pressable><Pressable testID="close-player-picker" onPress={onClose}><Text>Cancel player</Text></Pressable></> : null;
 });
-jest.mock('@react-native-community/datetimepicker', () => () => null);
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = require('react-native');
+  return (props: object) => <View {...props} />;
+});
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000001' }));
 jest.mock('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light', setColorScheme: jest.fn() }), vars: (values: object) => values }));
 jest.mock('expo-router', () => ({ useNavigation: () => ({ dispatch: mockDispatch }), useRouter: () => ({ canGoBack: () => true, back: mockBack, replace: mockReplace }), useSegments: () => ['(stack)', 'tournament', 'create'], useLocalSearchParams: () => mockParams }));
@@ -105,6 +108,37 @@ it('keeps the map pin when the location name changes and returns to existing det
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   expect(api.updateTeamTournament).toHaveBeenCalledWith(1, expect.objectContaining({ location_name: 'Beach entrance', latitude: 40.5, longitude: -73.9 }));
   expect(api.createTeamTournament).not.toHaveBeenCalled();
+});
+
+it('previews and saves the confirmed edit date with the existing local start time', async () => {
+  mockParams = { edit: '1' };
+  const startsAt = new Date(2040, 11, 30, 9, 30);
+  const event = tournamentFixture({ starts_at: startsAt.toISOString() });
+  jest.mocked(api.getTeamTournament).mockResolvedValue(event);
+  jest.mocked(api.updateTeamTournament).mockResolvedValue(event);
+  renderCreate();
+  await screen.findByDisplayValue(event.name);
+  await waitFor(() => expect(api.previewTeamTournament).toHaveBeenCalled());
+  jest.mocked(api.previewTeamTournament).mockClear();
+
+  const nextDay = new Date(2041, 0, 1, 0, 0);
+  fireEvent.press(screen.getByTestId('tournament-date'));
+  fireEvent(screen.getByTestId('tournament-calendar'), 'valueChange', {}, nextDay);
+  fireEvent.press(screen.getByLabelText('Cancel date changes'));
+  expect(api.previewTeamTournament).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByTestId('tournament-date'));
+  expect(screen.getByTestId('tournament-calendar').props.value).toEqual(startsAt);
+  fireEvent(screen.getByTestId('tournament-calendar'), 'valueChange', {}, nextDay);
+  fireEvent.press(screen.getByLabelText('Done choosing date'));
+  const starts_at = new Date(2041, 0, 1, 9, 30).toISOString();
+  await waitFor(() => expect(api.previewTeamTournament).toHaveBeenCalledWith(
+    expect.objectContaining({ starts_at }),
+  ));
+  fireEvent.press(screen.getByTestId('tournament-create-submit'));
+  await waitFor(() => expect(api.updateTeamTournament).toHaveBeenCalledWith(
+    1, expect.objectContaining({ starts_at }),
+  ));
 });
 
 it('stores stage-specific game formats and sends referee settings to the authoritative preview', async () => {
