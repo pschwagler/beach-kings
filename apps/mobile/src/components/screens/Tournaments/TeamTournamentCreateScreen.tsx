@@ -29,6 +29,7 @@ import { courtQueries } from '@/features/courts/queries';
 import { useCreateTournament, useUpdateTournament } from '@/features/tournaments/mutations';
 import { tournamentQueries } from '@/features/tournaments/queries';
 import { poolMatchSummary, serializeTournamentStart, tournamentPhaseTimes } from '@/features/tournaments/presentation';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { routes } from '@/lib/navigation';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import TournamentPlayerPicker, { type SelectedTournamentPlayer } from './TournamentPlayerPicker';
@@ -272,10 +273,22 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
     }
   };
 
-  if (editing && (editId <= 0 || source.isError || (source.data && (!source.data.viewer_is_director || source.data.state !== 'READY')))) {
-    return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Edit setup" showBack /><EmptyState title={source.isError ? 'Could not load setup' : 'Setup is unavailable'} description="Only the organizer can change setup before the tournament starts." primaryAction={source.isError ? { label: 'Try again', onPress: () => { void source.refetch(); } } : undefined} /></SafeAreaView>;
+  const setupReadFailed = shouldShowQueryError(source);
+  const setupUnavailable = editId <= 0
+    || (source.data != null && (!source.data.viewer_is_director || source.data.state !== 'READY'));
+  if (editing && (setupReadFailed || setupUnavailable)) {
+    return (
+      <SafeAreaView className="flex-1 bg-page" edges={['top']}>
+        <TopNav title="Edit setup" showBack />
+        <EmptyState
+          title={setupReadFailed ? 'Could not load setup' : 'Setup is unavailable'}
+          description="Only the organizer can change setup before the tournament starts."
+          primaryAction={setupReadFailed ? { label: 'Try again', onPress: () => { void source.refetch(); } } : undefined}
+        />
+      </SafeAreaView>
+    );
   }
-  if (editing && loadedId !== editId) {
+  if (editing && (source.data == null || loadedId !== editId)) {
     return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Edit setup" showBack /><ActivityIndicator color={palette.brandTeal} className="mt-8" /></SafeAreaView>;
   }
 

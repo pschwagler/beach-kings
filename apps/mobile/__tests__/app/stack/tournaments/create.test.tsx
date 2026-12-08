@@ -1,11 +1,12 @@
 import React from 'react';
 jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: () => ({ enabled: true, isLoading: false }) }));
 import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TournamentCreateRoute from '../../../../app/(stack)/tournament/create';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
+import { tournamentKeys } from '@/features/tournaments/keys';
 import { tournamentFixture } from '../../../../test-support/tournamentFixture';
 
 let mockParams: { edit?: string } = {};
@@ -46,8 +47,7 @@ function openSettings() {
   if (!screen.queryByLabelText('Edit pool scoring')) fireEvent.press(screen.getByLabelText('Tournament settings'));
 }
 
-function renderCreate() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderCreate(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(<QueryClientProvider client={client}><ThemeProvider><TournamentCreateRoute /></ThemeProvider></QueryClientProvider>);
 }
 
@@ -358,4 +358,45 @@ it('supports ten complete teams and stops offering an eleventh team', async () =
     ]) }),
   ));
   expect(jest.mocked(api.createTeamTournament).mock.calls[0][0].teams).toHaveLength(10);
+});
+
+it('keeps the edited setup in place through a transient refetch failure and recovery', async () => {
+  mockParams = { edit: '1' };
+  const event = tournamentFixture();
+  jest.mocked(api.getTeamTournament).mockResolvedValue(event);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryKey = tournamentKeys.detail(1, 1);
+  renderCreate(client);
+  fireEvent.changeText(await screen.findByTestId('tournament-name'), 'Unsaved tournament name');
+
+  const networkError = Object.assign(new Error('Network Error'), { isAxiosError: true });
+  jest.mocked(api.getTeamTournament).mockRejectedValueOnce(networkError);
+  await act(async () => {
+    await client.refetchQueries({ queryKey });
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(client.getQueryState(queryKey)?.error).toBe(networkError);
+  expect(screen.getByDisplayValue('Unsaved tournament name')).toBeVisible();
+
+  await act(async () => { await client.refetchQueries({ queryKey }); });
+  expect(client.getQueryState(queryKey)?.status).toBe('success');
+  expect(screen.getByDisplayValue('Unsaved tournament name')).toBeVisible();
+  expect(api.updateTeamTournament).not.toHaveBeenCalled();
+});
+
+it.each([
+  { viewer_is_director: false },
+  { state: 'COMPLETE' as const },
+])('blocks setup editing when the server returns %j', async (restriction) => {
+  mockParams = { edit: '1' };
+  const event = tournamentFixture();
+  jest.mocked(api.getTeamTournament).mockResolvedValue(event);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderCreate(client);
+  fireEvent.changeText(await screen.findByTestId('tournament-name'), 'Unsaved tournament name');
+
+  jest.mocked(api.getTeamTournament).mockResolvedValueOnce({ ...event, ...restriction });
+  await act(async () => { await client.refetchQueries({ queryKey: tournamentKeys.detail(1, 1) }); });
+  expect(await screen.findByText('Setup is unavailable')).toBeVisible();
+  expect(screen.queryByTestId('tournament-name')).toBeNull();
 });
