@@ -1,9 +1,10 @@
 import React from 'react';
 jest.mock('@/features/feature-flags/queries', () => ({ useFeatureFlag: () => ({ enabled: true, isLoading: false }) }));
 import { Alert } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TournamentCreateRoute from '../../../../app/(stack)/tournament/create';
+import { serializeTournamentStart } from '@/features/tournaments/presentation';
 import ThemeProvider from '@/contexts/ThemeContext';
 import { api } from '@/lib/api';
 import { tournamentFixture } from '../../../../test-support/tournamentFixture';
@@ -12,11 +13,18 @@ let mockParams: { edit?: string } = {};
 let mockNextPlayer = 0;
 let mockCourtCatalog: { id: number; name: string; latitude: number; longitude: number }[] = [];
 const mockBack = jest.fn();
+const mockCanGoBack = jest.fn();
 const mockReplace = jest.fn();
 const mockDispatch = jest.fn();
+const mockDisablePrevention = jest.fn();
 const mockPreventRemove = jest.fn();
 const mockAlert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-jest.mock('expo-router/react-navigation', () => ({ usePreventRemove: (...args: unknown[]) => mockPreventRemove(...args) }));
+jest.mock('expo-router/react-navigation', () => ({
+  usePreventRemove: (...args: unknown[]) => {
+    mockPreventRemove(...args);
+    return mockDisablePrevention;
+  },
+}));
 
 jest.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ user: { id: 1 } }) }));
 jest.mock('@/lib/api', () => ({ api: { createTeamTournament: jest.fn(), getTeamTournament: jest.fn(), updateTeamTournament: jest.fn(), previewTeamTournament: jest.fn() } }));
@@ -37,10 +45,13 @@ jest.mock('@/components/screens/Tournaments/TournamentPlayerPicker', () => ({ vi
   const { Pressable, Text } = require('react-native');
   return visible ? <><Text>{`Team ${teamNumber}${partner ? `: Partner for ${partner.name}` : ": First player"}`}</Text><Pressable testID="select-next-player" onPress={() => { mockNextPlayer += 1; onSelect({ id: mockNextPlayer, name: `Player ${mockNextPlayer}` }); }}><Text>Select player</Text></Pressable><Pressable testID="close-player-picker" onPress={onClose}><Text>Cancel player</Text></Pressable></> : null;
 });
-jest.mock('@react-native-community/datetimepicker', () => () => null);
+jest.mock('@react-native-community/datetimepicker', () => {
+  const { View } = require('react-native');
+  return (props: object) => <View {...props} />;
+});
 jest.mock('expo-crypto', () => ({ randomUUID: () => '00000000-0000-4000-8000-000000000001' }));
 jest.mock('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light', setColorScheme: jest.fn() }), vars: (values: object) => values }));
-jest.mock('expo-router', () => ({ useNavigation: () => ({ dispatch: mockDispatch }), useRouter: () => ({ canGoBack: () => true, back: mockBack, replace: mockReplace }), useSegments: () => ['(stack)', 'tournament', 'create'], useLocalSearchParams: () => mockParams }));
+jest.mock('expo-router', () => ({ useNavigation: () => ({ dispatch: mockDispatch }), useRouter: () => ({ canGoBack: mockCanGoBack, back: mockBack, replace: mockReplace }), useSegments: () => ['(stack)', 'tournament', 'create'], useLocalSearchParams: () => mockParams }));
 
 function openSettings() {
   if (!screen.queryByLabelText('Edit pool scoring')) fireEvent.press(screen.getByLabelText('Tournament settings'));
@@ -56,6 +67,7 @@ beforeEach(() => {
   mockParams = {};
   mockNextPlayer = 0;
   mockCourtCatalog = [];
+  mockCanGoBack.mockReturnValue(true);
   jest.mocked(api.previewTeamTournament).mockResolvedValue({ pool_match_count: 6, pool_wave_count: 6, playoff_wave_count: 1, total_match_count: 7, expected_ends_at: '2026-10-25T16:30:00Z', pool_duration_minutes: 180, playoff_duration_minutes: 30, start_blockers: [] });
 });
 
@@ -105,6 +117,37 @@ it('keeps the map pin when the location name changes and returns to existing det
   await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   expect(api.updateTeamTournament).toHaveBeenCalledWith(1, expect.objectContaining({ location_name: 'Beach entrance', latitude: 40.5, longitude: -73.9 }));
   expect(api.createTeamTournament).not.toHaveBeenCalled();
+});
+
+it('previews and saves the confirmed edit date with the existing local start time', async () => {
+  mockParams = { edit: '1' };
+  const startsAt = new Date(2040, 11, 30, 9, 30);
+  const event = tournamentFixture({ starts_at: startsAt.toISOString() });
+  jest.mocked(api.getTeamTournament).mockResolvedValue(event);
+  jest.mocked(api.updateTeamTournament).mockResolvedValue(event);
+  renderCreate();
+  await screen.findByDisplayValue(event.name);
+  await waitFor(() => expect(api.previewTeamTournament).toHaveBeenCalled());
+  jest.mocked(api.previewTeamTournament).mockClear();
+
+  const nextDay = new Date(2041, 0, 1, 0, 0);
+  fireEvent.press(screen.getByTestId('tournament-date'));
+  fireEvent(screen.getByTestId('tournament-calendar'), 'valueChange', {}, nextDay);
+  fireEvent.press(screen.getByLabelText('Cancel date changes'));
+  expect(api.previewTeamTournament).not.toHaveBeenCalled();
+
+  fireEvent.press(screen.getByTestId('tournament-date'));
+  expect(screen.getByTestId('tournament-calendar').props.value).toEqual(startsAt);
+  fireEvent(screen.getByTestId('tournament-calendar'), 'valueChange', {}, nextDay);
+  fireEvent.press(screen.getByLabelText('Done choosing date'));
+  const starts_at = serializeTournamentStart(new Date(2041, 0, 1, 9, 30));
+  await waitFor(() => expect(api.previewTeamTournament).toHaveBeenCalledWith(
+    expect.objectContaining({ starts_at }),
+  ));
+  fireEvent.press(screen.getByTestId('tournament-create-submit'));
+  await waitFor(() => expect(api.updateTeamTournament).toHaveBeenCalledWith(
+    1, expect.objectContaining({ starts_at }),
+  ));
 });
 
 it('stores stage-specific game formats and sends referee settings to the authoritative preview', async () => {
@@ -220,7 +263,7 @@ it('protects changed setup on header Back and navigation removal, while leaving 
   const buttons = mockAlert.mock.calls[mockAlert.mock.calls.length - 1][2]!;
   expect(buttons[0].text).toBe('Keep editing');
   expect(buttons[1].text).toBe('Discard setup');
-  buttons[1].onPress?.();
+  act(() => buttons[1].onPress?.());
   expect(mockDispatch).toHaveBeenCalledWith(action);
 });
 
@@ -235,21 +278,34 @@ it('does not mark initial edit hydration as changed setup', async () => {
   expect(mockAlert).not.toHaveBeenCalled();
 });
 
-it('lets successful Save navigate through the removal guard without a discard prompt', async () => {
+it('releases the removal guard before successful Save navigates back', async () => {
   mockParams = { edit: '1' };
   const event = tournamentFixture();
   jest.mocked(api.getTeamTournament).mockResolvedValue(event);
   jest.mocked(api.updateTeamTournament).mockResolvedValue(event);
-  const action = { type: 'GO_BACK' };
   mockBack.mockImplementationOnce(() => {
-    mockPreventRemove.mock.calls[mockPreventRemove.mock.calls.length - 1][1]({ data: { action } });
+    expect(mockPreventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
+    expect(mockDisablePrevention).toHaveBeenCalledTimes(1);
   });
   renderCreate();
   await screen.findByDisplayValue('Saturday beach day');
   fireEvent.changeText(screen.getByTestId('tournament-name'), 'Updated beach day');
   fireEvent.press(screen.getByTestId('tournament-create-submit'));
-  await waitFor(() => expect(mockDispatch).toHaveBeenCalledWith(action));
+  await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  expect(mockDispatch).not.toHaveBeenCalled();
   expect(mockAlert).not.toHaveBeenCalled();
+});
+
+it('opens tournament detail after saving a directly linked edit', async () => {
+  mockParams = { edit: '1' };
+  mockCanGoBack.mockReturnValue(false);
+  const event = tournamentFixture();
+  jest.mocked(api.getTeamTournament).mockResolvedValue(event);
+  jest.mocked(api.updateTeamTournament).mockResolvedValue(event);
+  renderCreate();
+  await screen.findByDisplayValue(event.name);
+  fireEvent.press(screen.getByTestId('tournament-create-submit'));
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/(stack)/tournament/1'));
 });
 
 
@@ -287,11 +343,10 @@ it('header Discard setup leaves through the guarded navigation path', () => {
   fireEvent.changeText(screen.getByTestId('tournament-name'), 'Discard this setup');
   fireEvent.press(screen.getByLabelText('Go back'));
   const buttons = mockAlert.mock.calls[mockAlert.mock.calls.length - 1][2]!;
-  buttons[1].onPress?.();
+  act(() => buttons[1].onPress?.());
   expect(mockBack).toHaveBeenCalledTimes(1);
-  const action = { type: 'GO_BACK' };
-  mockPreventRemove.mock.calls[mockPreventRemove.mock.calls.length - 1][1]({ data: { action } });
-  expect(mockDispatch).toHaveBeenCalledWith(action);
+  expect(mockPreventRemove).toHaveBeenLastCalledWith(false, expect.any(Function));
+  expect(mockDisablePrevention).toHaveBeenCalledTimes(1);
   expect(mockAlert).toHaveBeenCalledTimes(1);
 });
 
