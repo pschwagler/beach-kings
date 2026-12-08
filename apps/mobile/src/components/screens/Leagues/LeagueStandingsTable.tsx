@@ -107,7 +107,7 @@ function Metric({ value, width = 76, testID }: { value: string | number; width?:
 export default function LeagueStandingsTable(props: Props): React.ReactNode {
   const { standings, isSeasonView, onPressPlayer } = props;
   const { width, fontScale } = useWindowDimensions();
-  const rowHeight = Math.ceil(64 * Math.max(1, fontScale));
+  const rowHeight = Math.ceil(48 * Math.max(1, fontScale));
   const headerHeight = Math.ceil(44 * Math.max(1, fontScale));
   const playerWidth = Math.min(184, Math.round((width - 32) * 0.48));
   const headerProps = { sortField: props.sortField, sortDir: props.sortDir, onSort: props.onSort };
