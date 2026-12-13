@@ -50,48 +50,40 @@ function SortHeader({ field, label, testID, width, sortField, sortDir, onSort }:
   );
 }
 
-function PlayerCell({ standing, height, onPressPlayer }: {
+function PlayerLink({ standing, onPressPlayer, pinned = false, children }: {
   standing: LeagueStanding;
-  height: number;
   onPressPlayer: Props['onPressPlayer'];
+  pinned?: boolean;
+  children: React.ReactNode;
 }) {
   const start = useRef({ x: 0, y: 0 });
   const moved = useRef(false);
+  // The avatar exposes the profile action, name, and rank at every scroll position.
   return (
-    <View
-      testID={`standings-row-${standing.player_id}`}
-      style={{ height }}
-      className="border-b border-divider bg-surface"
+    <Pressable
+      testID={`standings-${pinned ? 'player' : 'identity'}-${standing.player_id}`}
+      accessible={pinned}
+      accessibilityElementsHidden={!pinned}
+      importantForAccessibility={pinned ? 'auto' : 'no-hide-descendants'}
+      accessibilityRole={pinned ? 'button' : undefined}
+      accessibilityLabel={pinned ? `View ${standing.display_name}, rank ${standing.rank}` : undefined}
+      onPressIn={(event) => {
+        start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
+        moved.current = false;
+      }}
+      onTouchMove={(event) => {
+        if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8
+          || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true;
+      }}
+      onPress={() => {
+        if (moved.current) return;
+        void hapticLight();
+        onPressPlayer(standing.player_id);
+      }}
+      className={`h-full flex-row items-center active:opacity-70 ${pinned ? 'justify-center' : ''}`}
     >
-      <Pressable
-        testID={`standings-player-${standing.player_id}`}
-        accessibilityRole="button"
-        accessibilityLabel={`View ${standing.display_name}, rank ${standing.rank}`}
-        onPressIn={(event) => {
-          start.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY };
-          moved.current = false;
-        }}
-        onTouchMove={(event) => {
-          if (Math.abs(event.nativeEvent.pageX - start.current.x) > 8
-            || Math.abs(event.nativeEvent.pageY - start.current.y) > 8) moved.current = true;
-        }}
-        onPress={() => {
-          if (moved.current) return;
-          void hapticLight();
-          onPressPlayer(standing.player_id);
-        }}
-        className="flex-1 flex-row items-center gap-2 px-2 active:opacity-70"
-      >
-        <Avatar imageUrl={standing.avatar_url} name={standing.display_name}
-          size="sm" colorSeed={standing.player_id} accessible={false} />
-        <View className="flex-1">
-          <AppText numberOfLines={1} className="text-[13px] font-semibold text-default">
-            {standing.display_name}
-          </AppText>
-          <AppText className="text-[11px] text-muted">#{standing.rank}</AppText>
-        </View>
-      </Pressable>
-    </View>
+      {children}
+    </Pressable>
   );
 }
 
@@ -103,37 +95,51 @@ function Metric({ value, width = 76, testID }: { value: string | number; width?:
   );
 }
 
-/** Player identity stays fixed while the entire metric grid scrolls together. */
+const AVATAR_COLUMN_WIDTH = 48;
+const RANK_COLUMN_WIDTH = 44;
+const RATING_COLUMN_WIDTH = 84;
+
+/** The pinned avatar and scrollable rows use the same header and row heights. */
 export default function LeagueStandingsTable(props: Props): React.ReactNode {
   const { standings, isSeasonView, onPressPlayer } = props;
   const { width, fontScale } = useWindowDimensions();
   const rowHeight = Math.ceil(64 * Math.max(1, fontScale));
   const headerHeight = Math.ceil(44 * Math.max(1, fontScale));
-  const playerWidth = Math.min(184, Math.round((width - 32) * 0.48));
+  const nameWidth = Math.min(140, Math.round(width * 0.32));
   const headerProps = { sortField: props.sortField, sortDir: props.sortDir, onSort: props.onSort };
+  const ratingHeader = (
+    <SortHeader {...headerProps} testID="sort-by-rating" field="rating"
+      label={isSeasonView ? 'PTS' : 'Rating'} width={RATING_COLUMN_WIDTH} />
+  );
   return (
     <>
       <AppText className="px-3 py-2 text-[11px] text-muted">
-        Swipe stats for more · Tap a player for details
+        Swipe the table for more · Tap a player for details
       </AppText>
       <View className="flex-row">
-        <View testID="standings-player-column" style={{ width: playerWidth }}
+        <View testID="standings-player-column" style={{ width: AVATAR_COLUMN_WIDTH }}
           className="border-r border-divider">
-          <View style={{ height: headerHeight }} className="flex-row bg-elevated border-b border-divider">
-            <SortHeader {...headerProps} testID="sort-by-rank" field="rank" label="#" width={40} />
-            <SortHeader {...headerProps} testID="sort-by-name" field="name" label="Player" width={playerWidth - 40} />
-          </View>
+          <View style={{ height: headerHeight }} className="bg-elevated border-b border-divider" />
           {standings.map((standing) => (
-            <PlayerCell key={standing.player_id} standing={standing} height={rowHeight} onPressPlayer={onPressPlayer} />
+            <View key={standing.player_id} testID={`standings-row-${standing.player_id}`}
+              style={{ height: rowHeight }} className="border-b border-divider bg-surface">
+              <PlayerLink standing={standing} onPressPlayer={onPressPlayer} pinned>
+                <Avatar imageUrl={standing.avatar_url} name={standing.display_name}
+                  size="sm" colorSeed={standing.player_id} accessible={false} />
+              </PlayerLink>
+            </View>
           ))}
         </View>
         <ScrollView testID="standings-metrics-scroll" horizontal directionalLockEnabled
           showsHorizontalScrollIndicator className="flex-1">
           <View>
             <View style={{ height: headerHeight }} className="flex-row bg-elevated border-b border-divider">
+              <SortHeader {...headerProps} testID="sort-by-rank" field="rank" label="#" width={RANK_COLUMN_WIDTH} />
+              <SortHeader {...headerProps} testID="sort-by-name" field="name" label="Player" width={nameWidth} />
+              {isSeasonView && ratingHeader}
               <SortHeader {...headerProps} testID="sort-by-wins" field="wins" label="W-L" width={76} />
               <SortHeader {...headerProps} testID="sort-by-win-rate" field="win_rate" label="Win%" width={76} />
-              <SortHeader {...headerProps} testID="sort-by-rating" field="rating" label={isSeasonView ? 'PTS' : 'Rating'} width={84} />
+              {!isSeasonView && ratingHeader}
               <SortHeader {...headerProps} testID="sort-by-games" field="games_played" label="Games" width={76} />
               {!isSeasonView && (
                 <View style={{ width: 84 }} className="items-center justify-center">
@@ -144,21 +150,44 @@ export default function LeagueStandingsTable(props: Props): React.ReactNode {
                 <SortHeader {...headerProps} testID="standings-global-rating-header" field="global_rating" label="Global rating" width={112} />
               )}
             </View>
-            {standings.map((standing) => (
-              <View key={standing.player_id} testID={`standings-metrics-${standing.player_id}`}
-                accessible
-                accessibilityLabel={`${standing.display_name}: ${standing.wins} wins, ${standing.losses} losses, ${standing.win_rate}% win rate, ${isSeasonView ? 'points' : 'rating'} ${standing.rating != null ? Math.round(standing.rating) : 'unavailable'}, ${standing.games_played} games${!isSeasonView && standing.rating_delta != null ? `, rating change ${Math.round(standing.rating_delta)}` : ''}${isSeasonView ? `, global rating ${standing.global_rating != null ? Math.round(standing.global_rating) : 'unavailable'}` : ''}`}
-                style={{ height: rowHeight }} className="flex-row bg-surface border-b border-divider">
-                <Metric value={`${standing.wins}-${standing.losses}`} />
-                <Metric value={`${standing.win_rate}%`} />
-                <Metric value={standing.rating != null ? Math.round(standing.rating) : '—'} width={84} />
-                <Metric value={standing.games_played} />
-                {!isSeasonView && <Metric width={84} value={standing.rating_delta != null
-                  ? `${standing.rating_delta >= 0 ? '+' : ''}${Math.round(standing.rating_delta)}` : '—'} />}
-                {isSeasonView && <Metric testID={`standings-global-rating-${standing.player_id}`} width={112}
-                  value={standing.global_rating != null ? Math.round(standing.global_rating) : '—'} />}
-              </View>
-            ))}
+            {standings.map((standing) => {
+              const rating = standing.rating != null ? Math.round(standing.rating) : 'unavailable';
+              const ratingCell = <Metric value={rating === 'unavailable' ? '—' : rating} width={RATING_COLUMN_WIDTH} />;
+              const record = `${standing.wins} wins, ${standing.losses} losses, ${standing.win_rate}% win rate`;
+              const ratingSummary = isSeasonView ? `points ${rating}, ${record}` : `${record}, rating ${rating}`;
+              const extraSummary = isSeasonView
+                ? `, global rating ${standing.global_rating != null ? Math.round(standing.global_rating) : 'unavailable'}`
+                : standing.rating_delta != null ? `, rating change ${Math.round(standing.rating_delta)}` : '';
+
+              return (
+                <View key={standing.player_id} style={{ height: rowHeight }}
+                  className="flex-row bg-surface border-b border-divider">
+                  <PlayerLink standing={standing} onPressPlayer={onPressPlayer}>
+                    <View style={{ width: RANK_COLUMN_WIDTH }} className="items-center justify-center">
+                      <AppText className="text-[11px] text-muted">#{standing.rank}</AppText>
+                    </View>
+                    <View style={{ width: nameWidth }} className="px-1">
+                      <AppText numberOfLines={1} className="text-center text-[13px] font-semibold text-default">
+                        {standing.display_name}
+                      </AppText>
+                    </View>
+                  </PlayerLink>
+                  <View testID={`standings-metrics-${standing.player_id}`} accessible
+                    accessibilityLabel={`${standing.display_name}: ${ratingSummary}, ${standing.games_played} games${extraSummary}`}
+                    className="flex-row">
+                    {isSeasonView && ratingCell}
+                    <Metric value={`${standing.wins}-${standing.losses}`} />
+                    <Metric value={`${standing.win_rate}%`} />
+                    {!isSeasonView && ratingCell}
+                    <Metric value={standing.games_played} />
+                    {!isSeasonView && <Metric width={84} value={standing.rating_delta != null
+                      ? `${standing.rating_delta >= 0 ? '+' : ''}${Math.round(standing.rating_delta)}` : '—'} />}
+                    {isSeasonView && <Metric testID={`standings-global-rating-${standing.player_id}`} width={112}
+                      value={standing.global_rating != null ? Math.round(standing.global_rating) : '—'} />}
+                  </View>
+                </View>
+              );
+            })}
           </View>
         </ScrollView>
       </View>
