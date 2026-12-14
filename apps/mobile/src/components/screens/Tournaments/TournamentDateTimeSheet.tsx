@@ -1,15 +1,14 @@
 /** A quick date/time adjustment keeps the tournament visible underneath. */
 import React, { useState } from "react";
-import { Modal, Pressable, View } from "react-native";
-import DateTimePicker, {
-  type DateTimePickerEvent,
-} from "@react-native-community/datetimepicker";
+import { Modal, Platform, Pressable, View } from "react-native";
+import DateTimePicker from "@react-native-community/datetimepicker";
 import {
   SafeAreaProvider,
   SafeAreaView,
   initialWindowMetrics,
 } from "react-native-safe-area-context";
 import AppText from "@/components/ui/AppText";
+import { useTheme } from "@/contexts/ThemeContext";
 import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { usePaletteColors } from "@/theme/usePaletteColors";
 import { useModalAccessibility } from "@/components/ui/useModalAccessibility";
@@ -17,6 +16,7 @@ import { useModalAccessibility } from "@/components/ui/useModalAccessibility";
 interface Props {
   readonly mode: "date" | "time";
   readonly value: Date;
+  readonly minimumDate?: Date;
   readonly onConfirm: (value: Date) => void;
   readonly onClose: () => void;
 }
@@ -24,26 +24,44 @@ interface Props {
 export default function TournamentDateTimeSheet({
   mode,
   value,
+  minimumDate,
   onConfirm,
   onClose,
 }: Props): React.ReactNode {
   const palette = usePaletteColors();
+  const { isDark } = useTheme();
   const reduceMotion = useReducedMotion();
   const [draft, setDraft] = useState(value);
   const title = mode === "date" ? "Date" : "Start time";
   const { modalRef, focusInitialElement } = useModalAccessibility({
     visible: true,
   });
-  const change = (event: DateTimePickerEvent, next?: Date) => {
-    if (event.type !== "set" || !next) return;
-    setDraft((current) => {
-      const result = new Date(current);
-      if (mode === "date")
-        result.setFullYear(next.getFullYear(), next.getMonth(), next.getDate());
-      else result.setHours(next.getHours(), next.getMinutes(), 0, 0);
-      return result;
-    });
+  const applySelection = (current: Date, next: Date): Date => {
+    const result = new Date(current);
+    if (mode === "date") {
+      result.setFullYear(next.getFullYear(), next.getMonth(), next.getDate());
+    } else {
+      result.setHours(next.getHours(), next.getMinutes(), 0, 0);
+    }
+    return result;
   };
+
+  if (Platform.OS === "android") {
+    return (
+      <DateTimePicker
+        testID={mode === "date" ? "tournament-calendar" : "tournament-datetime-wheel"}
+        value={value}
+        mode={mode}
+        display={mode === "date" ? "calendar" : "default"}
+        minimumDate={minimumDate}
+        onValueChange={(_, next) => onConfirm(applySelection(value, next))}
+        onDismiss={onClose}
+      />
+    );
+  }
+
+  if (Platform.OS !== "ios") return null;
+
   return (
     <Modal
       transparent
@@ -104,14 +122,16 @@ export default function TournamentDateTimeSheet({
               </Pressable>
             </View>
             <DateTimePicker
-              testID="tournament-datetime-wheel"
+              testID={mode === "date" ? "tournament-calendar" : "tournament-datetime-wheel"}
               value={draft}
               mode={mode}
-              display="spinner"
-              onChange={change}
-              textColor={palette.textDefault}
-              minimumDate={mode === "date" ? new Date() : undefined}
-              style={{ height: 216 }}
+              display={mode === "date" ? "inline" : "spinner"}
+              onValueChange={(_, next) => setDraft((current) => applySelection(current, next))}
+              minimumDate={minimumDate}
+              themeVariant={mode === "date" ? (isDark ? "dark" : "light") : undefined}
+              accentColor={mode === "date" ? palette.brandTeal : undefined}
+              textColor={mode === "time" ? palette.textDefault : undefined}
+              style={mode === "time" ? { height: 216 } : undefined}
             />
           </SafeAreaView>
         </View>

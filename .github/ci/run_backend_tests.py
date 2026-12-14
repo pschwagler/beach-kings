@@ -185,7 +185,7 @@ def terminate_group(process, grace):
         return
 
 
-def pytest_command(shard):
+def pytest_command(shard, shard_count=2):
     command = [
         sys.executable,
         "-u",
@@ -205,7 +205,15 @@ def pytest_command(shard):
     ]
     if shard is not None:
         command.extend(
-            ["--cov-report=", "-p", "ci.backend_shards", "--backend-ci-shard", str(shard)]
+            [
+                "--cov-report=",
+                "-p",
+                "ci.backend_shards",
+                "--backend-ci-shard",
+                str(shard),
+                "--backend-ci-shard-count",
+                str(shard_count),
+            ]
         )
     else:
         command.extend(
@@ -223,13 +231,16 @@ def main(argv=None):
     parser.add_argument("--deadline-seconds", type=float, default=22 * 60)
     parser.add_argument("--heartbeat-seconds", type=float, default=30)
     parser.add_argument("--grace-seconds", type=float, default=5)
-    parser.add_argument("--shard", type=int, choices=(1, 2))
+    parser.add_argument("--shard", type=int, choices=range(1, 5))
+    parser.add_argument("--shard-count", type=int, choices=(2, 4), default=2)
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if command and args.shard is not None:
         parser.error("--shard requires the default pytest command")
-    command = command or pytest_command(args.shard)
+    if args.shard is not None and args.shard > args.shard_count:
+        parser.error("--shard cannot exceed --shard-count")
+    command = command or pytest_command(args.shard, args.shard_count)
     progress = Path("backend-ci-progress.json").resolve()
     progress.unlink(missing_ok=True)
     env = dict(os.environ)

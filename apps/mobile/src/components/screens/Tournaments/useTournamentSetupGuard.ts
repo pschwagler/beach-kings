@@ -17,13 +17,16 @@ export function useTournamentSetupGuard(
   const navigation = useNavigation();
   const leave = useBack();
   const [baseline, setBaseline] = useState<string | null>(null);
-  const bypass = useRef(false);
+  const [pendingNavigation, setPendingNavigation] = useState<(() => void) | null>(null);
   useEffect(() => {
     if (ready && baseline == null) setBaseline(snapshot);
   }, [ready, baseline, snapshot]);
   const childOpenRef = useRef(childOpen);
   childOpenRef.current = childOpen;
   const dirty = ready && baseline != null && snapshot !== baseline;
+  const navigateAway = (navigate: () => void) => {
+    setPendingNavigation((current) => current ?? navigate);
+  };
   const confirmLeave = (action?: NavigationAction) => {
     Alert.alert(
       "Discard setup?",
@@ -33,30 +36,31 @@ export function useTournamentSetupGuard(
         {
           text: "Discard setup",
           style: "destructive",
-          onPress: () => {
-            bypass.current = true;
-            if (action) navigation.dispatch(action);
-            else leave();
-          },
+          onPress: () => navigateAway(action ? () => navigation.dispatch(action) : leave),
         },
       ],
     );
   };
-  usePreventRemove((dirty || saving) && !childOpen, ({ data }) => {
-    // Presenting our own full-screen picker is not leaving setup.
-    if (childOpenRef.current) return;
-    if (bypass.current) navigation.dispatch(data.action);
-    else if (!saving) confirmLeave(data.action);
-  });
+  const disablePrevention = usePreventRemove(
+    (dirty || saving) && !childOpen && pendingNavigation == null,
+    ({ data }) => {
+      if (!childOpenRef.current && !saving) confirmLeave(data.action);
+    },
+  );
+  useEffect(() => {
+    if (!pendingNavigation) return;
+    // Release removal prevention before dispatching to avoid blocking the same action again.
+    disablePrevention();
+    pendingNavigation();
+  }, [disablePrevention, pendingNavigation]);
+
   return {
     onBack: () => {
-      if (!saving) {
+      if (!saving && pendingNavigation == null) {
         if (dirty) confirmLeave();
         else leave();
       }
     },
-    allowNextNavigation: () => {
-      bypass.current = true;
-    },
+    navigateAway,
   };
 }

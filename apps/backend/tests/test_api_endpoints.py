@@ -6,16 +6,6 @@ from backend.api.main import app
 from backend.services import auth_service, user_service, data_service, role_service
 
 
-@pytest.fixture(autouse=True)
-def setup_database():
-    """Initialize database before each test."""
-    # Note: init_database is now async, but TestClient handles async routes
-    # The database should already be initialized from the application startup
-    # For these tests, we'll rely on the actual database connection
-    yield
-    # Cleanup if needed
-
-
 def make_client_with_auth(monkeypatch, phone="+10000000000", user_id=1):
     def fake_verify_token(token):
         return {"user_id": user_id, "phone_number": phone}
@@ -40,6 +30,7 @@ def make_client_with_auth(monkeypatch, phone="+10000000000", user_id=1):
     return TestClient(app), {"Authorization": "Bearer dummy"}
 
 
+@pytest.mark.usefixtures("db_session")
 def test_create_league_as_user(monkeypatch):
     client, headers = make_client_with_auth(monkeypatch, phone="+10000000001", user_id=2)
 
