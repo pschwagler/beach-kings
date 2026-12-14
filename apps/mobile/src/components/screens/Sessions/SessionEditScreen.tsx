@@ -15,6 +15,7 @@ import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import TopNav from '@/components/ui/TopNav';
+import EmptyState from '@/components/ui/EmptyState';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import AppSwitch from '@/components/ui/AppSwitch';
 import SessionCourtPicker from './SessionCourtPicker';
@@ -65,6 +66,8 @@ export default function SessionEditScreen({ sessionId }: Props): React.ReactNode
   const { isVisible: keyboardVisible } = useKeyboard();
   const {
     session,
+    isLoading,
+    onRetry,
     date,
     startTime,
     courtId,
@@ -86,23 +89,36 @@ export default function SessionEditScreen({ sessionId }: Props): React.ReactNode
   const isLeagueSession =
     session?.league_id != null || session?.session_type === 'league';
   const leagueLabel = session?.league_name ?? 'League session';
+  const closeAction = (
+    <TouchableOpacity
+      onPress={onCancel}
+      testID="session-edit-close-btn"
+      accessibilityRole="button"
+      accessibilityLabel="Close edit session"
+      className="min-h-touch min-w-touch items-center justify-center"
+    >
+      <AppText className="text-[18px] font-semibold text-inverse">✕</AppText>
+    </TouchableOpacity>
+  );
+
+  if (session == null || isLoading) {
+    return (
+      <SafeAreaView className="flex-1 bg-page" edges={['top']} testID="session-edit-screen">
+        <TopNav title="Edit Session" leftAction={closeAction} />
+        {isLoading ? <ActivityIndicator color={palette.brandTeal} /> : (
+          <EmptyState
+            title="Could not load session"
+            description="Check your connection and try again."
+            primaryAction={{ label: 'Try again', onPress: onRetry }}
+          />
+        )}
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top']} testID="session-edit-screen">
-      <TopNav
-        title="Edit Session"
-        leftAction={(
-          <TouchableOpacity
-            onPress={onCancel}
-            testID="session-edit-close-btn"
-            accessibilityRole="button"
-            accessibilityLabel="Close edit session"
-            className="min-h-touch min-w-touch items-center justify-center"
-          >
-            <AppText className="text-[18px] font-semibold text-inverse">✕</AppText>
-          </TouchableOpacity>
-        )}
-      />
+      <TopNav title="Edit Session" leftAction={closeAction} />
 
       <KeyboardAvoidingView
         behavior="padding"

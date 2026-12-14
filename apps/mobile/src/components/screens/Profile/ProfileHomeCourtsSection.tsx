@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -44,7 +45,7 @@ export default function ProfileHomeCourtsSection({
             <LoadingSkeleton width="75%" height={18} borderRadius={4} />
             <LoadingSkeleton width="55%" height={18} borderRadius={4} />
           </View>
-        ) : query.isError ? (
+        ) : shouldShowQueryError(query) ? (
           <SectionError
             message="Home courts could not be loaded."
             onRetry={() => { void query.refetch(); }}

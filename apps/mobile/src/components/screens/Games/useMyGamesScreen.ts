@@ -6,6 +6,7 @@
  * using the partner_names / opponent_names arrays on each entry.
  */
 
+import { shouldShowReadError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
@@ -91,7 +92,7 @@ export function useMyGamesScreen(): UseMyGamesScreenResult {
   return {
     games: filteredGames,
     isLoading,
-    error,
+    error: shouldShowReadError(data, error) ? error : null,
     isRefreshing: false,
     leagueFilter,
     resultFilter,

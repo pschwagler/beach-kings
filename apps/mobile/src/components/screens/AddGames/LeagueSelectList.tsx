@@ -1,3 +1,4 @@
+import { shouldShowReadError } from '@/infrastructure/query/retryPolicy';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * LeagueSelectList — inline league-picker for the "League Game" flow.
@@ -163,7 +164,7 @@ export default function LeagueSelectList({
     );
   }
 
-  if (error != null) {
+  if (shouldShowReadError(leagues, error)) {
     return (
       <View
         testID="league-list-error"

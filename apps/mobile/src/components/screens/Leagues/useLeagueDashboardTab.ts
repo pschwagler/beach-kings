@@ -1,3 +1,4 @@
+import { leagueQueries } from '@/features/leagues';
 import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Dashboard (Standings) tab.
@@ -62,12 +63,8 @@ export function useLeagueDashboardTab(leagueId: number | string): UseLeagueDashb
   });
 
   const seasonsQuery = useQuery({
-    queryKey: leagueKeys.seasons(userId, leagueId),
-    queryFn: async (): Promise<readonly SeasonPickerEntry[]> => {
-      const rows = await api.getLeagueSeasons(Number(leagueId));
-      return rows.map(toSeasonPickerEntry);
-    },
-    enabled: userId > 0,
+    ...leagueQueries.seasons(userId, leagueId),
+    select: (rows): readonly SeasonPickerEntry[] => rows.map(toSeasonPickerEntry),
   });
 
   // Auto-init: prefer the API's canonical active season. The list remains

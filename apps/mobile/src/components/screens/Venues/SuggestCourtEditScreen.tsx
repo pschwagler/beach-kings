@@ -1,3 +1,4 @@
+import { shouldShowReadError } from '@/infrastructure/query/retryPolicy';
 import React, { useMemo, useState } from 'react';
 import {
   Alert,
@@ -148,7 +149,7 @@ export default function SuggestCourtEditScreen({ idOrSlug }: Props): React.React
   if (isLoading) {
     return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Suggest an Edit" showBack /><CourtDetailSkeleton /></SafeAreaView>;
   }
-  if (error != null || court == null) {
+  if (court == null || shouldShowReadError(court, error)) {
     return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Suggest an Edit" showBack /><CourtDetailErrorState onRetry={onRetry} /></SafeAreaView>;
   }
 

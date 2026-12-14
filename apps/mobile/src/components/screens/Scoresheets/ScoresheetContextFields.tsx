@@ -1,3 +1,4 @@
+import { hasUsableQueryData, shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import type { useScoresheetScreen } from "./useScoresheetScreen";
@@ -125,13 +126,13 @@ export default function ScoresheetContextFields({
                   Loading your leagues…
                 </AppText>
               )}
-              {vm.leagues.isSuccess && vm.leagues.data.length === 0 && (
+              {hasUsableQueryData(vm.leagues) && vm.leagues.data.length === 0 && (
                 <AppText className="text-caption text-muted">
                   You have no leagues yet. Choose Pickup to record games without
                   a league.
                 </AppText>
               )}
-              {vm.leagues.isError && (
+              {shouldShowQueryError(vm.leagues) && (
                 <Button
                   title="Retry loading leagues"
                   variant="outline"
@@ -187,7 +188,7 @@ export default function ScoresheetContextFields({
               · Change
             </AppText>
           </Pressable>
-          {vm.seasons.isError && (
+          {shouldShowQueryError(vm.seasons) && (
             <Button
               title="Retry loading seasons"
               variant="outline"
@@ -196,7 +197,7 @@ export default function ScoresheetContextFields({
               }}
             />
           )}
-          {choosingSeason && vm.seasons.isSuccess && (
+          {choosingSeason && hasUsableQueryData(vm.seasons) && (
             <SessionSeasonSelector
               seasons={vm.seasons.data}
               selectedSeasonId={vm.seasonId}

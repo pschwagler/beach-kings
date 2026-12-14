@@ -58,6 +58,14 @@ must not become alternate homes for domain caches or query policy.
   reachability to Query online handling. Development iOS simulators bypass
   NetInfo offline gating because the simulator can report no connection while
   host API requests succeed; physical devices retain normal offline handling.
+- Keep previously loaded views, including empty results, visible through
+  transient read failures. Use the shared read-error policy when a failure
+  would replace loaded content. Authoritative 401, 403 and 404 responses clear
+  the affected snapshot so a subsequent network failure cannot reveal it.
+- Server mutations invoked while known offline fail before optimistic updates
+  and require an explicit retry. Keep local interactions available, including
+  score drafting and signing out. The banner follows the topmost app-owned
+  route or sheet without replacing its contents.
 
 ## Social, notification, and messaging domains
 

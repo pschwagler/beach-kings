@@ -4,6 +4,7 @@
  * Animated slide-in using react-native-reanimated.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useCallback, useEffect, useRef } from 'react';
 import {
   Modal,
@@ -153,6 +154,7 @@ export default function BottomSheet({
               <View className="w-10 h-1 rounded-full bg-divider" />
             </View>
 
+            <OfflineBanner visible={visible} />
             {children}
           </Animated.View>
         </View>

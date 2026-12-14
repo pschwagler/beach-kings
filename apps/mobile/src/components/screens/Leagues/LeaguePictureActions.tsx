@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Pressable, View } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
@@ -13,7 +14,7 @@ interface Props {
   readonly leagueId: number;
   readonly canEdit: boolean;
   readonly management: {
-    readonly query: Pick<Management['query'], 'data' | 'isPending' | 'isError' | 'refetch'>;
+    readonly query: Pick<Management['query'], 'data' | 'isPending' | 'isError' | 'error' | 'refetch'>;
     readonly mutation: Pick<Management['mutation'], 'isPending' | 'isError' | 'error' | 'variables'>;
     readonly changePicture: Management['changePicture'];
   };
@@ -42,7 +43,7 @@ export default function LeaguePictureActions({ leagueId, canEdit, management }: 
   }, [userId, leagueId, canEdit]);
 
   const busy = choosing || mutation.isPending;
-  const picture = query.isError ? null : query.data?.data_uri;
+  const picture = shouldShowQueryError(query) ? null : query.data?.data_uri;
   const error = pickerError ?? (mutation.error
     ? getApiErrorMessage(mutation.error, 'The league picture could not be updated.') : null);
   const choose = async () => {
@@ -88,11 +89,11 @@ export default function LeaguePictureActions({ leagueId, canEdit, management }: 
     ]);
   };
 
-  if (!canEdit && !query.isError) return null;
+  if (!canEdit && !shouldShowQueryError(query)) return null;
   if (query.isPending) {
     return <AppText className="py-4 text-center text-muted">Loading photo…</AppText>;
   }
-  if (query.isError) {
+  if (shouldShowQueryError(query)) {
     return (
       <Pressable accessibilityRole="button" onPress={() => { void query.refetch(); }}
         className="min-h-touch justify-center">

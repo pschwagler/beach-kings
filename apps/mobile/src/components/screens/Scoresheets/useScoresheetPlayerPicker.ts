@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFocusEffect, useRouter } from "expo-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -99,8 +100,8 @@ export function useScoresheetPlayerPicker(
     otherPlayers,
     select,
     create,
-    isLoading: !current || query.isPending || query.isFetching,
-    error: current ? query.error : null,
+    isLoading: !current || query.isPending,
+    error: current && shouldShowQueryError(query) ? query.error : null,
     retry: query.refetch,
   };
 }

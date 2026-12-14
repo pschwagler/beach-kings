@@ -1,5 +1,7 @@
 /** Uses the normal relevance-ranked player search; guest entry is local until Create. */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -98,6 +100,7 @@ export default function TournamentPlayerPicker({
           edges={["top", "bottom"]}
           testID="tournament-player-picker"
         >
+          <OfflineBanner visible={visible} />
           <TopNav
             title={partner ? "Choose a partner" : "Choose player"}
             leftAction={
@@ -218,7 +221,7 @@ export default function TournamentPlayerPicker({
               <View className="flex-1 items-center justify-center">
                 <ActivityIndicator color={palette.brandTeal} />
               </View>
-            ) : query.isError ? (
+            ) : shouldShowQueryError(query) ? (
               <View className="px-4 py-6">
                 <AppText className="text-[14px] text-default">
                   Player search is unavailable. Try again.

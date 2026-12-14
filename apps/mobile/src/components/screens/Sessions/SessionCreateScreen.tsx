@@ -1,5 +1,6 @@
 /** Form for starting a pickup or league-connected session. */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -147,7 +148,7 @@ export default function SessionCreateScreen({
                 searchPlaceholder="Search metros"
                 testID="session-metro-picker"
               />
-              {locationsQuery.isError && (
+              {shouldShowQueryError(locationsQuery) && (
                 <SectionError
                   message="Available metros could not be loaded."
                   onRetry={() => { void locationsQuery.refetch(); }}

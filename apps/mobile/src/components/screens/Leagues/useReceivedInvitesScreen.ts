@@ -6,6 +6,7 @@
  * Accessible from the leagues list via the "Invites Received" action bar row.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useCallback } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { LeagueInviteItem } from '@beach-kings/shared';
@@ -47,7 +48,7 @@ export function useReceivedInvitesScreen(): UseReceivedInvitesScreenResult {
   return {
     invites: getPendingLeagueInvites(invitesQuery.data),
     isLoading: invitesQuery.isLoading,
-    isError: invitesQuery.isError,
+    isError: shouldShowQueryError(invitesQuery),
     respondingIds,
     onAccept,
     onDecline,

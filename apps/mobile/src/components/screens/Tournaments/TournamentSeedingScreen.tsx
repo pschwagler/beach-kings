@@ -1,4 +1,5 @@
 /** Seed ordering preserves team identities and only changes the pre-start draw. */
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Animated, PanResponder, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -93,7 +94,7 @@ export default function TournamentSeedingScreen(): React.ReactNode {
   return (
     <SafeAreaView className="flex-1 bg-page" edges={['top', 'bottom']} testID="tournament-seeding-screen">
       <TopNav title="Seed teams" showBack onBack={leave} />
-      {unavailable ? <EmptyState title="Seeding is unavailable" description="Only the organizer can seed teams before play starts." /> : source.isError ? <EmptyState title="Could not load teams" description="Check your connection and try again." primaryAction={{ label: 'Try again', onPress: () => { void source.refetch(); } }} /> : !event || !order ? <ActivityIndicator color={palette.brandTeal} className="mt-8" /> : <>
+      {unavailable ? <EmptyState title="Seeding is unavailable" description="Only the organizer can seed teams before play starts." /> : shouldShowQueryError(source) ? <EmptyState title="Could not load teams" description="Check your connection and try again." primaryAction={{ label: 'Try again', onPress: () => { void source.refetch(); } }} /> : !event || !order ? <ActivityIndicator color={palette.brandTeal} className="mt-8" /> : <>
         <ScrollView scrollEnabled={!dragging && !save.isPending} contentContainerStyle={{ padding: 16 }}>
           <AppText className="mb-2 text-[18px] font-bold text-default">Strongest seeds first</AppText>
           <AppText className="mb-5 text-[13px] leading-5 text-muted">Drag the number handle or use the arrows. Saving updates the pools and schedule. Skip keeps your saved order; you can return from Teams before play starts.</AppText>

@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   View,
@@ -273,7 +274,7 @@ export default function OnboardingScreen(): React.ReactNode {
             <FormLabel required className="mt-md">
               Location
             </FormLabel>
-            {locationsQuery.isError ? (
+            {shouldShowQueryError(locationsQuery) ? (
               <View className="mb-sm">
                 <SectionError
                   message="Locations could not be loaded."
@@ -301,7 +302,7 @@ export default function OnboardingScreen(): React.ReactNode {
                   loading={isLoadingLocations}
                   error={!!errors.locationId}
                   emptyMessage={
-                    locationsQuery.isError
+                    shouldShowQueryError(locationsQuery)
                       ? 'Locations could not be loaded. Close and try again.'
                       : 'No locations found.'
                   }

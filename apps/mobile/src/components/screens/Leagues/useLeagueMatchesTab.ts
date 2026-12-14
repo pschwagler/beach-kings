@@ -66,6 +66,7 @@ export interface UseLeagueMatchesTabResult {
   readonly allGameCount: number;
   readonly isLoading: boolean;
   readonly isError: boolean;
+  readonly onRetry: () => void;
 }
 
 // ---------------------------------------------------------------------------
@@ -222,6 +223,7 @@ export function useLeagueMatchesTab(
   );
   const hasNextAllGamesPage = allGamesQuery.hasNextPage;
   const isFetchingNextAllGamesPage = allGamesQuery.isFetchingNextPage;
+  const nextPageFailed = allGamesQuery.isFetchNextPageError;
   const fetchNextAllGamesPage = allGamesQuery.fetchNextPage;
 
   // The UI promises a complete session history. Continue through the
@@ -230,7 +232,8 @@ export function useLeagueMatchesTab(
     if (
       allModeEnabled &&
       hasNextAllGamesPage &&
-      !isFetchingNextAllGamesPage
+      !isFetchingNextAllGamesPage &&
+      !nextPageFailed
     ) {
       void fetchNextAllGamesPage();
     }
@@ -239,6 +242,7 @@ export function useLeagueMatchesTab(
     fetchNextAllGamesPage,
     hasNextAllGamesPage,
     isFetchingNextAllGamesPage,
+    nextPageFailed,
   ]);
 
   const mineGroups = useMemo(
@@ -266,12 +270,12 @@ export function useLeagueMatchesTab(
       ? myGamesQuery.isLoading
       : allGamesQuery.isLoading ||
         leagueSessionsQuery.isLoading ||
-        allGamesQuery.hasNextPage ||
+        (allGamesQuery.hasNextPage && !nextPageFailed) ||
         allGamesQuery.isFetchingNextPage;
   const isError =
     mode === 'mine'
       ? shouldShowQueryError(myGamesQuery)
-      : shouldShowQueryError(allGamesQuery) || shouldShowQueryError(leagueSessionsQuery);
+      : shouldShowQueryError(allGamesQuery) || shouldShowQueryError(leagueSessionsQuery) || nextPageFailed;
 
   return {
     mode,
@@ -281,5 +285,13 @@ export function useLeagueMatchesTab(
     allGameCount,
     isLoading,
     isError,
+    onRetry: () => {
+      if (mode === 'mine') void myGamesQuery.refetch();
+      else {
+        void leagueSessionsQuery.refetch();
+        if (nextPageFailed) void fetchNextAllGamesPage();
+        else void allGamesQuery.refetch();
+      }
+    },
   };
 }

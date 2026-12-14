@@ -74,6 +74,25 @@ test.each(['physical iOS device', 'Android', 'release iOS simulator'])(
   },
 );
 
+test('rejects an offline server write before optimism and never replays it on reconnect', async () => {
+  const client = createQueryClient();
+  const write = jest.fn(async () => 'saved');
+  const optimistic = jest.fn();
+  const submit = () => client.getMutationCache().build(client, {
+    mutationFn: write,
+    onMutate: optimistic,
+  }).execute(undefined);
+  await expect(submit()).rejects.toThrow('Reconnect and try again');
+  expect(optimistic).not.toHaveBeenCalled();
+
+  onlineManager.setOnline(true);
+  await client.resumePausedMutations();
+  expect(write).not.toHaveBeenCalled();
+  await expect(submit()).resolves.toBe('saved');
+  expect(write).toHaveBeenCalledTimes(1);
+  client.clear();
+});
+
 test.each([401, 403, 404])(
   'keeps cached data through a transport failure, but never restores it after HTTP %s',
   async (status) => {

@@ -5,6 +5,7 @@
  * Provides search/filter over the loaded conversations client-side.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
@@ -115,7 +116,7 @@ export function useMessagesScreen(folder: MessageFolder = 'inbox'): UseMessagesS
   return {
     conversations,
     isLoading: conversationsQuery.isPending,
-    error: conversationsQuery.error,
+    error: shouldShowQueryError(conversationsQuery) ? conversationsQuery.error : null,
     isRefreshing: conversationsQuery.isRefetching,
     searchQuery,
     setSearchQuery,

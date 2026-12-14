@@ -13,6 +13,7 @@
  * Wireframe ref: league-info.html
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import AppText from '@/components/ui/AppText';
@@ -383,6 +384,7 @@ function OptionPickerModal<T extends string>({
     >
       <Pressable className="flex-1 bg-black/40" onPress={onClose} />
       <View className="bg-surface rounded-t-[20px] px-4 pt-4 pb-8">
+        <OfflineBanner visible={visible} />
         <AppText className="text-[16px] font-bold text-default mb-3">{title}</AppText>
         {options.map((opt) => (
           <TouchableOpacity

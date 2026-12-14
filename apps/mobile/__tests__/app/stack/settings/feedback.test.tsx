@@ -34,6 +34,7 @@ jest.mock('expo-router', () => {
   const { View } = require('react-native');
   return {
     useRouter: () => ({ push: mockPush, back: mockBack }),
+    useIsFocused: () => true,
     useLocalSearchParams: () => ({}),
     Redirect: ({ href }: { href: string }) => <View testID={`redirect-${href}`} />,
     useSegments: () => [],

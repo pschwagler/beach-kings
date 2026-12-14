@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -80,6 +81,7 @@ export default function CourtPickerModal({
       onRequestClose={onClose}
     >
       <SafeAreaView className="flex-1 bg-page" edges={['top']}>
+        <OfflineBanner visible={visible} />
         <View className="flex-row items-center px-4 pt-2 pb-3 border-b border-divider">
           <AppText className="flex-1 text-[17px] font-semibold text-default">
             {title}

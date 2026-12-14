@@ -164,14 +164,16 @@ export default function CourtPhotosScreen({
     error,
     isUploading,
     uploadError,
+    canRetryUpload,
     onRefresh,
     onRetry,
     onUploadPhoto,
+    onRetryUpload,
   } = useCourtPhotosScreen(idOrSlug);
 
-  const handleAddPhoto = useCallback(() => {
+  const upload = useCallback((action: () => ReturnType<typeof onUploadPhoto>) => {
     void hapticMedium();
-    void onUploadPhoto()
+    void action()
       .then((photo) => {
         if (photo?.moderation_visibility === 'pending') {
           Alert.alert(
@@ -183,14 +185,18 @@ export default function CourtPhotosScreen({
       .catch(() => {
         // Errors are surfaced via uploadError state; nothing to do here.
       });
-  }, [onUploadPhoto]);
+  }, []);
+  const handleAddPhoto = () => upload(onUploadPhoto);
 
   // Surface upload failures via Alert so users see them immediately.
   React.useEffect(() => {
     if (uploadError != null) {
-      Alert.alert('Upload Failed', uploadError.message, [{ text: 'OK' }]);
+      Alert.alert('Upload Failed', canRetryUpload ? 'Your photo is still selected. Check your connection and try again.' : uploadError.message, [
+        { text: 'OK', style: 'cancel' },
+        ...(canRetryUpload ? [{ text: 'Retry', onPress: () => upload(onRetryUpload) }] : []),
+      ]);
     }
-  }, [uploadError]);
+  }, [canRetryUpload, onRetryUpload, upload, uploadError]);
 
   const addButton = (
     <Pressable

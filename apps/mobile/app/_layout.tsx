@@ -7,8 +7,8 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { QueryClientProvider } from '@tanstack/react-query';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { KeyboardProvider } from 'react-native-keyboard-controller';
-import AuthProvider, { useAuth } from '@/contexts/AuthContext';
-import OfflineBanner from '@/components/ui/OfflineBanner';
+import AuthProvider from '@/contexts/AuthContext';
+import OfflineBanner, { OfflineAnnouncement } from '@/components/ui/OfflineBanner';
 import { FeedbackDraftProvider } from '@/components/screens/Settings/FeedbackDraftContext';
 import SigninEmailPrompt from '@/features/auth/SigninEmailPrompt';
 import ThemeProvider, { useTheme } from '@/contexts/ThemeContext';
@@ -33,7 +33,6 @@ SplashScreen.preventAutoHideAsync();
  */
 function RootLayoutInner({ onReady }: { readonly onReady: () => void }): React.ReactNode {
   const { isDark } = useTheme();
-  const { isAuthenticated, user } = useAuth();
   const { top } = useSafeAreaInsets();
   const pathname = usePathname();
 
@@ -48,8 +47,8 @@ function RootLayoutInner({ onReady }: { readonly onReady: () => void }): React.R
   return (
     <>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      {isAuthenticated && user?.moderation_status === 'active' && pathname !== '/settings/feedback' && (
-        <OfflineBanner topInset={top} />
+      {pathname !== '/settings/feedback' && pathname !== '/add-new-player' && (
+        <OfflineBanner base topInset={top} />
       )}
       {/*
         Root stack. Making the root a real <Stack> (not a bare <Slot />) is what
@@ -99,6 +98,7 @@ function RootLayout(): React.ReactNode {
       <KeyboardProvider>
         <QueryClientProvider client={queryClient}>
           <ThemeProvider>
+            <OfflineAnnouncement />
             <AuthProvider>
               <PrivateQueryCacheGuard>
                 <ToastProvider>

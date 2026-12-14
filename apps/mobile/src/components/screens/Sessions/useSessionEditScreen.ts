@@ -5,16 +5,19 @@ import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Season, SessionDetail } from '@beach-kings/shared';
 
-import useApi from '@/hooks/useApi';
+import { leagueQueries } from '@/features/leagues';
 import { api } from '@/lib/api';
 import { hapticMedium } from '@/utils/haptics';
 import { useAuth } from '@/contexts/AuthContext';
 import { reconcileGameMutation } from '@/features/matches';
 import { sessionQueries } from '@/features/sessions';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
+import { isAccessRevokedError } from '@/lib/apiError';
 
 export interface UseSessionEditScreenResult {
   readonly session: SessionDetail | null;
   readonly isLoading: boolean;
+  readonly onRetry: () => void;
   readonly date: string;
   readonly startTime: string;
   readonly courtId: number | null;
@@ -40,15 +43,10 @@ export function useSessionEditScreen(sessionId: number): UseSessionEditScreenRes
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const userId = user?.id ?? 0;
-  const { data: session, isLoading } = useQuery(
-    sessionQueries.detail(userId, sessionId),
-  );
+  const sessionQuery = useQuery(sessionQueries.detail(userId, sessionId));
+  const session = shouldShowQueryError(sessionQuery) ? undefined : sessionQuery.data;
   const leagueId = session?.league_id ?? null;
-  const { data: leagueSeasons } = useApi<Season[]>(
-    () => api.getLeagueSeasons(Number(leagueId)),
-    [leagueId],
-    { enabled: leagueId != null },
-  );
+  const { data: leagueSeasons } = useQuery(leagueQueries.seasons(userId, leagueId ?? 0));
 
   const [date, setDate] = useState('');
   const [startTime, setStartTime] = useState('');
@@ -57,17 +55,24 @@ export function useSessionEditScreen(sessionId: number): UseSessionEditScreenRes
   const [isRanked, setIsRanked] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const submittingRef = useRef(false);
+  const [hydratedScope, setHydratedScope] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const isRankedLocked = selectedSeasonId != null;
+  const scope = `${userId}/${sessionId}`;
 
   useEffect(() => {
-    if (session == null) return;
+    if (isAccessRevokedError(sessionQuery.error)) {
+      setHydratedScope(null);
+      return;
+    }
+    if (session == null || hydratedScope === scope) return;
+    setHydratedScope(scope);
     setDate(session.date);
     setStartTime(session.start_time ?? '');
     setCourtId(session.court_id);
     setSelectedSeasonIdState(session.season_id ?? null);
     setIsRanked(session.is_ranked);
-  }, [session]);
+  }, [hydratedScope, scope, session, sessionQuery.error]);
 
   // TODO: derive ranked status from the selected season or league policy.
   useEffect(() => {
@@ -84,7 +89,7 @@ export function useSessionEditScreen(sessionId: number): UseSessionEditScreenRes
   }, [selectedSeasonId]);
 
   const onSave = useCallback(async () => {
-    if (submittingRef.current) return;
+    if (session == null || hydratedScope !== scope || submittingRef.current) return;
     submittingRef.current = true;
     setSubmitError(null);
     setIsSubmitting(true);
@@ -105,11 +110,12 @@ export function useSessionEditScreen(sessionId: number): UseSessionEditScreenRes
       submittingRef.current = false;
       setIsSubmitting(false);
     }
-  }, [courtId, date, isRanked, isRankedLocked, leagueId, queryClient, router, selectedSeasonId, sessionId, startTime, userId]);
+  }, [courtId, date, hydratedScope, isRanked, isRankedLocked, leagueId, queryClient, router, scope, selectedSeasonId, session, sessionId, startTime, userId]);
 
   return {
     session: session ?? null,
-    isLoading,
+    isLoading: sessionQuery.isPending || (session != null && hydratedScope !== scope),
+    onRetry: () => { void sessionQuery.refetch(); },
     date,
     startTime,
     courtId,

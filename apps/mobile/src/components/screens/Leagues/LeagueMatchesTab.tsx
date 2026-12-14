@@ -521,6 +521,7 @@ export default function LeagueMatchesTab({
     allGameCount,
     isLoading,
     isError,
+    onRetry,
   } = useLeagueMatchesTab(leagueId);
 
   const actions = (
@@ -582,6 +583,9 @@ export default function LeagueMatchesTab({
           <AppText className="text-[16px] font-bold text-default text-center">
             Failed to load games
           </AppText>
+          <Pressable accessibilityRole="button" onPress={onRetry} className="min-h-touch justify-center px-4">
+            <AppText className="font-semibold text-brand-teal">Try again</AppText>
+          </Pressable>
         </View>
       </View>
     );

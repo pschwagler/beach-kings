@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useRef, useState, type ComponentProps } from 'react';
 import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -53,7 +54,8 @@ export default function LeagueHeaderPicture({ leagueId, name, picture, canEdit, 
   const window = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const uri = picture?.data_uri;
-  const { isPending, isError } = management.query;
+  const { isPending } = management.query;
+  const isError = shouldShowQueryError(management.query);
 
   if (!uri && !canEdit && !isError) return <LeagueAvatar leagueId={leagueId} />;
 

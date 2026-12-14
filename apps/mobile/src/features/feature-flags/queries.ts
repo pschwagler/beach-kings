@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Platform } from "react-native";
 import { api } from "@/lib/api";
@@ -43,7 +44,7 @@ export function useFeatureFlag(key: string) {
     featureFlagQueries.resolved(user?.id ?? null, platform, !isLoading),
   );
   return {
-    enabled: !isLoading && !query.isError && query.data?.[key] === true,
+    enabled: !isLoading && !shouldShowQueryError(query) && query.data?.[key] === true,
     isLoading: isLoading || query.isPending,
   };
 }

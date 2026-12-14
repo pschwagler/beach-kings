@@ -12,13 +12,14 @@
  *   - Does NOT seed a Season 1 — the backend owns season creation.
  */
 
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import * as ExpoLocation from 'expo-location';
 import { api } from '@/lib/api';
 import type { Location, Court } from '@beach-kings/shared';
 import { useAuth } from '@/contexts/AuthContext';
 import { courtQueries } from '@/features/courts';
+import { locationQueries } from '@/features/locations';
 
 export type LeagueAccessType = 'open' | 'invite_only';
 export type GenderOption = 'mens' | 'womens' | 'coed';
@@ -89,8 +90,14 @@ export function useCreateLeagueScreen(): UseCreateLeagueScreenResult {
   const locationTouchedRef = useRef(false);
   const courtTouchedRef = useRef(false);
 
-  const [locations, setLocations] = useState<readonly LocationWithDistance[]>([]);
-  const [locationsLoading, setLocationsLoading] = useState(false);
+  const locationsQuery = useQuery(locationQueries.all());
+  const [distances, setDistances] = useState<ReadonlyMap<string, number | null> | null>(null);
+  const locations = useMemo(() => (locationsQuery.data ?? []).map(location => ({
+    ...location,
+    distance_miles: distances?.get(String(location.id)),
+  })), [distances, locationsQuery.data]);
+  const locationsLoading = locationsQuery.isLoading;
+  const hasLocations = locations.length > 0;
 
   const activeLocationId = form.location_id || suggestedLocationId;
   const courtsQuery = useQuery(
@@ -102,31 +109,20 @@ export function useCreateLeagueScreen(): UseCreateLeagueScreenResult {
     ),
   );
   const courts: readonly Court[] = courtsQuery.data ?? EMPTY_COURTS;
-  const courtsLoading = activeLocationId != null && courtsQuery.isFetching;
+  const courtsLoading = activeLocationId != null && courtsQuery.isLoading;
 
   const [locationModalOpen, setLocationModalOpen] = useState(false);
   const [courtModalOpen, setCourtModalOpen] = useState(false);
 
   const isValid = form.name.trim().length >= 2;
 
-  // Load locations, then attempt GPS auto-select
+  // Distance is optional. The shared location catalog is usable as soon as
+  // it loads and stays available if its refresh or the location lookup fails.
   useEffect(() => {
+    if (!hasLocations) return;
     let cancelled = false;
 
     const run = async () => {
-      setLocationsLoading(true);
-      let baseLocations: readonly Location[] = [];
-      try {
-        baseLocations = await api.getLocations();
-        if (!cancelled) setLocations(baseLocations);
-      } catch {
-        // Non-fatal
-      } finally {
-        if (!cancelled) setLocationsLoading(false);
-      }
-
-      if (baseLocations.length === 0 || cancelled) return;
-
       // Request location permission — don't prompt if already denied
       try {
         const { status } = await ExpoLocation.requestForegroundPermissionsAsync();
@@ -140,14 +136,8 @@ export function useCreateLeagueScreen(): UseCreateLeagueScreenResult {
         const ranked = await api.getLocationDistances(lat, lon);
         if (cancelled || ranked.length === 0) return;
 
-        const byId = new Map(ranked.map((r) => [r.id, r.distance_miles ?? null]));
-        const withDistances: readonly LocationWithDistance[] = baseLocations.map((loc) => ({
-          ...loc,
-          distance_miles: byId.get(loc.id) ?? null,
-        }));
-
         if (!cancelled) {
-          setLocations(withDistances);
+          setDistances(new Map(ranked.map(r => [String(r.id), r.distance_miles ?? null])));
           // Keep proximity as a suggestion until the user explicitly accepts it.
           if (!locationTouchedRef.current) {
             setSuggestedLocationId(String(ranked[0].id));
@@ -160,7 +150,7 @@ export function useCreateLeagueScreen(): UseCreateLeagueScreenResult {
 
     void run();
     return () => { cancelled = true; };
-  }, []);
+  }, [hasLocations]);
 
   // Suggest the first nearby court without committing it to form state.
   useEffect(() => {

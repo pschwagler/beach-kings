@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -127,7 +128,7 @@ export default function HomeCourtsScreen(): React.ReactNode {
         <View className="flex-1 items-center justify-center" accessibilityLabel="Loading home courts">
           <ActivityIndicator color={palette.brandTeal} />
         </View>
-      ) : playerQuery.isError || playerId <= 0 || homeCourtsQuery.isError ? (
+      ) : shouldShowQueryError(playerQuery) || playerId <= 0 || shouldShowQueryError(homeCourtsQuery) ? (
         <View className="px-lg pt-lg">
           <SectionError
             message="Home courts could not be loaded."
@@ -223,7 +224,7 @@ export default function HomeCourtsScreen(): React.ReactNode {
             <AppText className="text-body font-semibold text-on-brand">Add Court</AppText>
           </Pressable>
 
-          {catalogQuery.isError && (
+          {shouldShowQueryError(catalogQuery) && (
             <SectionError
               message="Available courts could not be loaded."
               onRetry={() => { void catalogQuery.refetch(); }}

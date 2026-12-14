@@ -37,7 +37,7 @@ const MAX_LENGTH = 2000;
 const INPUT_MIN_HEIGHT = 180;
 const INPUT_MAX_HEIGHT = 280;
 
-export default function FeedbackScreen(): React.ReactNode {
+export default function FeedbackScreen({ offlineBannerVisible = true }: { readonly offlineBannerVisible?: boolean }): React.ReactNode {
   const router = useRouter();
   const palette = usePaletteColors();
   const isOnline = useIsOnline();
@@ -136,7 +136,7 @@ export default function FeedbackScreen(): React.ReactNode {
           </Pressable>
         }
       />
-      <OfflineBanner message="You’re offline. Reconnect to send your feedback." />
+      <OfflineBanner visible={offlineBannerVisible} message="You’re offline. Reconnect to send your feedback." />
 
       <KeyboardAvoidingView
         className="flex-1"

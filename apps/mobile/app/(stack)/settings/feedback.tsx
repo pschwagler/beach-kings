@@ -1,10 +1,11 @@
 import React from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useIsFocused } from 'expo-router';
 import { FeedbackScreen } from '@/components/screens/Settings';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function FeedbackRoute(): React.ReactNode {
   const { isAuthenticated, user } = useAuth();
+  const focused = useIsFocused();
 
   return (
     <>
@@ -16,7 +17,7 @@ export default function FeedbackRoute(): React.ReactNode {
         }}
       />
       {isAuthenticated && user?.moderation_status === 'active' && (
-        <FeedbackScreen key={user.id} />
+        <FeedbackScreen key={user.id} offlineBannerVisible={focused} />
       )}
     </>
   );

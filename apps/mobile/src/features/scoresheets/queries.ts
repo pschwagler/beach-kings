@@ -1,3 +1,4 @@
+import { leagueQueries } from "@/features/leagues";
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { privateKeys } from "@/infrastructure/query/keys";
@@ -18,12 +19,7 @@ export const scoresheetQueries = {
       enabled: userId > 0,
       staleTime: 30_000,
     }),
-  seasons: (userId: number, leagueId: number) =>
-    queryOptions({
-      queryKey: leagueKeys.seasons(userId, leagueId),
-      queryFn: () => api.getLeagueSeasons(leagueId),
-      enabled: userId > 0 && leagueId > 0,
-    }),
+  seasons: leagueQueries.seasons,
   job: (userId: number, leagueId: number, jobId: number | null) =>
     queryOptions({
       queryKey: scoresheetKeys.job(userId, leagueId, jobId),

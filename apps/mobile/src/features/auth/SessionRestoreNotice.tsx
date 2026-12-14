@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React from 'react';
 import { View } from 'react-native';
 import AppText from '@/components/ui/AppText';
@@ -11,6 +12,7 @@ interface Props {
 export default function SessionRestoreNotice({ onRetry, onSignOut }: Props): React.ReactNode {
   return (
     <View className="flex-1 justify-center bg-surface px-6 gap-4">
+      <OfflineBanner />
       <AppText className="text-xl font-bold text-default" accessibilityRole="header">
         Couldn't reconnect
       </AppText>

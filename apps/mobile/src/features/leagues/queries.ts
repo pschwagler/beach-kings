@@ -35,6 +35,13 @@ export const leagueQueries = {
       staleTime: 30_000,
     }),
 
+  seasons: (userId: number, leagueId: number | string) =>
+    queryOptions({
+      queryKey: leagueKeys.seasons(userId, leagueId),
+      queryFn: () => api.getLeagueSeasons(Number(leagueId)),
+      enabled: userId > 0 && Number(leagueId) > 0,
+    }),
+
   sessions: (userId: number, leagueId: number | string, enabled = true) =>
     queryOptions({
       queryKey: leagueKeys.sessions(userId, leagueId),

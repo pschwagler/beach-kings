@@ -1,4 +1,5 @@
 /** Event-specific pin: searching and moving it never edits the shared Court. */
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Keyboard, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
 import MapView, { Marker } from 'react-native-maps';
@@ -41,6 +42,7 @@ export default function TournamentLocationPicker({ initialPin, initialAddress, d
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
       <SafeAreaView className="flex-1 bg-page" edges={['top', 'bottom']} testID="tournament-location-picker">
         <TopNav title="Meeting spot" showBack onBack={onClose} />
+        <OfflineBanner />
         <View className="px-4 pb-3 pt-3">
           <TextInput
             accessibilityLabel="Search an address or place"

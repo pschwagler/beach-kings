@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import RefreshScrollView from '@/components/refresh/RefreshScrollView';
 /**
  * Profile tab screen.
@@ -172,7 +173,7 @@ export default function ProfileScreen(): React.ReactNode {
               player={player}
               isLoading={false}
               friendCount={friendCount}
-              friendCountError={friendCountQuery.isError}
+              friendCountError={shouldShowQueryError(friendCountQuery)}
               onPhotoPress={photoActions.onPhotoPress}
               photoBusy={photoActions.busy}
               onFriendsPress={() =>

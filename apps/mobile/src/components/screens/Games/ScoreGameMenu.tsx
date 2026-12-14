@@ -11,6 +11,7 @@
  * validation doc (active product spec) overrides that with this shorter list.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -90,6 +91,7 @@ export default function ScoreGameMenu({
         {/* Handle */}
         <View className="mb-[12px] h-[4px] w-[36px] self-center rounded-full bg-divider" />
 
+        <OfflineBanner visible={visible} />
         <MenuItem
           label={canShare ? 'Edit Session' : 'Start Session Without Games'}
           testID="score-menu-manage"

@@ -3,6 +3,7 @@
  * Handle bar at top, optional title row, X close button.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React from 'react';
 import { Modal as RNModal, View, Pressable } from 'react-native';
 import AppText from '@/components/ui/AppText';
@@ -88,6 +89,7 @@ export default function Modal({
           </Pressable>
         </View>
 
+        <OfflineBanner visible={visible} />
         {/* Content */}
         <View style={{ flex: 1 }}>{children}</View>
       </SafeAreaView>
