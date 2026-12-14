@@ -6,7 +6,7 @@
  */
 
 import React from 'react';
-import { render as renderScreen, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, render as renderScreen, fireEvent, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Alert, Linking } from 'react-native';
 
@@ -54,6 +54,8 @@ jest.mock('@/lib/publicUrls', () => ({ PUBLIC_WEB_ORIGIN: 'https://beachleaguevb
 
 import InviteClaimScreen from '../../../../app/(stack)/invite/[token]';
 import { hapticSuccess } from '@/utils/haptics';
+import { createQueryClient } from '@/infrastructure/query/client';
+import { playerInviteDetails } from '@/features/player-invites/queries';
 
 // ---------------------------------------------------------------------------
 // Shared fixture
@@ -67,8 +69,7 @@ const baseInvite = {
   status: 'pending',
 };
 
-function render(screen: React.ReactElement) {
-  const client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } });
+function render(screen: React.ReactElement, client = new QueryClient({ defaultOptions: { queries: { gcTime: Infinity } } })) {
   return renderScreen(<QueryClientProvider client={client}>{screen}</QueryClientProvider>);
 }
 
@@ -288,6 +289,25 @@ describe('InviteClaimScreen', () => {
     const screen = render(<InviteClaimScreen />);
     fireEvent.press(await screen.findByLabelText('Try Again'));
     expect(await screen.findByLabelText('Claim My Games')).toBeTruthy();
+  });
+
+  it('retains public invite details during a transient refresh and withdraws them after access denial', async () => {
+    const client = createQueryClient();
+    const queryKey = playerInviteDetails('abc123').queryKey;
+    mockIsAuthenticated.value = false;
+    const screen = render(<InviteClaimScreen />, client);
+    expect(await screen.findByText(/Jane Doe/)).toBeVisible();
+
+    const offline = Object.assign(new Error('Network Error'), { isAxiosError: true });
+    mockGetInviteDetails.mockRejectedValueOnce(offline);
+    await act(async () => { await client.refetchQueries({ queryKey }); });
+    expect(client.getQueryState(queryKey)?.error).toBe(offline);
+    expect(screen.getByText(/Jane Doe/)).toBeVisible();
+
+    mockGetInviteDetails.mockRejectedValueOnce({ response: { status: 403 } });
+    await act(async () => { await client.refetchQueries({ queryKey }); });
+    expect(await screen.findByText('Couldn’t load your invite')).toBeVisible();
+    expect(screen.queryByText(/Jane Doe/)).toBeNull();
   });
 
   it('explains why the signed-in account cannot claim conflicting games', async () => {
