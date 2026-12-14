@@ -15,6 +15,7 @@ import {
   ScrollView,
   ActivityIndicator,
 } from 'react-native';
+import CopyStandingsImage from './CopyStandingsImage';
 import LeagueStandingsTable, { type StandingsSortField as SortField } from './LeagueStandingsTable';
 import { hapticLight } from '@/utils/haptics';
 import { useLeagueDashboardTab } from './useLeagueDashboardTab';
@@ -186,11 +187,13 @@ function SeasonInfoCard({ info }: SeasonInfoCardProps): React.ReactNode {
 
 interface LeagueDashboardTabProps {
   readonly leagueId: number | string;
+  readonly leagueName?: string;
   readonly onPressPlayer: (playerId: number) => void;
 }
 
 export default function LeagueDashboardTab({
   leagueId,
+  leagueName = 'League',
   onPressPlayer,
 }: LeagueDashboardTabProps): React.ReactNode {
   const {
@@ -204,6 +207,9 @@ export default function LeagueDashboardTab({
   } = useLeagueDashboardTab(leagueId);
 
   const isSeasonView = typeof selectedSeasonId === 'number';
+  const seasonName = isSeasonView
+    ? seasons.find(({ id }) => id === selectedSeasonId)?.name ?? seasonInfo?.name ?? `Season ${selectedSeasonId}`
+    : 'All time';
 
   const [selectedSortField, setSortField] = useState<SortField | null>(null);
   // Global rating belongs to season standings; never sort all-time rows by a hidden column.
@@ -280,6 +286,16 @@ export default function LeagueDashboardTab({
         selectedId={selectedSeasonId ?? null}
         onSelect={onSelectSeason}
       />
+
+      {sortedStandings.length > 0 && (
+        <CopyStandingsImage
+          key={selectedSeasonId}
+          leagueName={leagueName}
+          seasonName={seasonName}
+          isSeasonView={isSeasonView}
+          standings={sortedStandings}
+        />
+      )}
 
       <View className="bg-surface rounded-[12px] mx-4 border border-divider overflow-hidden mb-2">
         {sortedStandings.length > 0 && (

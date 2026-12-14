@@ -9,6 +9,7 @@ Covers:
 Follows the monkeypatch pattern established in test_auth_routes_missing.py.
 """
 
+import pytest
 from fastapi.testclient import TestClient
 
 from backend.api.main import app
@@ -88,6 +89,7 @@ class TestSignupEmailBranch:
         assert sent["delivery_purpose"] == "signup"
         assert "sent_to" not in sent
 
+    @pytest.mark.usefixtures("db_session")
     def test_signup_email_already_registered_returns_uniform_success(self, monkeypatch):
         client = TestClient(app)
         sent = {"called": False}
@@ -332,6 +334,7 @@ class TestResetPasswordEmail:
         assert sent["delivery_purpose"] == "password_reset"
         assert "sent_to" not in sent
 
+    @pytest.mark.usefixtures("db_session")
     def test_reset_email_unknown_user_still_200(self, monkeypatch):
         client = TestClient(app)
 

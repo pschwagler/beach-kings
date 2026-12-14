@@ -87,8 +87,8 @@ const MOCK_STANDINGS_RESPONSE = {
     {
       rank: 1,
       player_id: 10,
-      display_name: 'P. Schwagler',
-      initials: 'PS',
+      display_name: 'Z. Dune',
+      initials: 'ZD',
       avatar_url: null,
       wins: 8,
       losses: 2,
@@ -101,8 +101,8 @@ const MOCK_STANDINGS_RESPONSE = {
     {
       rank: 2,
       player_id: 11,
-      display_name: 'J. Smith',
-      initials: 'JS',
+      display_name: 'A. Reef',
+      initials: 'AR',
       avatar_url: null,
       wins: 6,
       losses: 4,
@@ -280,27 +280,33 @@ describe('LeagueDashboardTab — standings', () => {
     fireEvent.press(screen.getByTestId('standings-player-10'));
 
     expect(onPressPlayer).toHaveBeenCalledWith(10);
+    expect(screen.getByRole('button', { name: 'View Z. Dune, rank 1' }))
+      .toBe(screen.getByTestId('standings-player-10'));
+    fireEvent.press(screen.getByTestId('standings-identity-10', { includeHiddenElements: true }));
+    expect(onPressPlayer).toHaveBeenNthCalledWith(2, 10);
   });
 
-  it('keeps identities outside the horizontal metrics scroll and exposes additional games totals', async () => {
+  it('pins avatars while rank, player names and metrics share the horizontal scroll', async () => {
     const onPressPlayer = jest.fn();
     render(<LeagueDashboardTab leagueId={1} onPressPlayer={onPressPlayer} />, { wrapper: makeWrapper() });
     const scroll = await screen.findByTestId('standings-metrics-scroll');
     expect(scroll.props.horizontal).toBe(true);
-    expect(screen.getByText('Games')).toBeTruthy();
-    let ancestor = screen.getByTestId('standings-player-10').parent;
-    while (ancestor != null) {
-      expect(ancestor.props.testID).not.toBe('standings-metrics-scroll');
-      ancestor = ancestor.parent;
-    }
+    const pinned = screen.getByTestId('standings-player-column');
+    expect(within(pinned).getByTestId('standings-player-10')).toBeTruthy();
+    expect(within(scroll).queryByTestId('standings-player-10')).toBeNull();
+    expect(within(scroll).getByTestId('sort-by-rank')).toBeTruthy();
+    expect(within(scroll).getByTestId('sort-by-name')).toBeTruthy();
+    expect(within(scroll).getByText('Z. Dune', { includeHiddenElements: true })).toBeTruthy();
+    expect(within(scroll).getByText('#1', { includeHiddenElements: true })).toBeTruthy();
+    expect(within(scroll).getByText('Games')).toBeTruthy();
     fireEvent.scroll(scroll, { nativeEvent: { contentOffset: { x: 150, y: 0 } } });
     expect(onPressPlayer).not.toHaveBeenCalled();
   });
 
-  it('does not open a player after a drag across the identity target', async () => {
+  it.each(['standings-player-10', 'standings-identity-10'])('ignores drags on %s', async (testID) => {
     const onPressPlayer = jest.fn();
     render(<LeagueDashboardTab leagueId={1} onPressPlayer={onPressPlayer} />, { wrapper: makeWrapper() });
-    const player = await screen.findByTestId('standings-player-10');
+    const player = await screen.findByTestId(testID, { includeHiddenElements: true });
     fireEvent(player, 'pressIn', { nativeEvent: { pageX: 20, pageY: 100 } });
     fireEvent(player, 'touchMove', { nativeEvent: { pageX: 70, pageY: 100 } });
     fireEvent.press(player);
@@ -356,30 +362,42 @@ describe('LeagueDashboardTab — column label', () => {
     expect(within(screen.getByTestId('standings-global-rating-10')).getByText('1643')).toBeTruthy();
     expect(within(screen.getByTestId('standings-global-rating-11')).getByText('—')).toBeTruthy();
     expect(screen.getByTestId('standings-metrics-10').props.accessibilityLabel)
-      .toContain('points 1520, 10 games, global rating 1643');
+      .toContain('points 1520, 8 wins, 2 losses, 80% win rate, 10 games, global rating 1643');
     expect(screen.getByTestId('standings-metrics-11').props.accessibilityLabel)
       .toContain('global rating unavailable');
   });
 
-  it('shows "Rating" header when "All" is selected', async () => {
+  it('keeps the all-time header and metric order when "All" is selected', async () => {
     render(<LeagueDashboardTab leagueId={1} onPressPlayer={() => {}} />, { wrapper: makeWrapper() });
 
     await waitFor(() => expect(screen.getByTestId('season-pill-all')).toBeTruthy());
     fireEvent.press(screen.getByTestId('season-pill-all'));
 
     await waitFor(() => {
-      expect(screen.getByTestId('sort-by-rating')).toBeTruthy();
+      const scroll = screen.getByTestId('standings-metrics-scroll');
+      expect(within(scroll).getAllByRole('button').map((node) => node.props.testID)).toEqual([
+        'sort-by-rank', 'sort-by-name', 'sort-by-wins', 'sort-by-win-rate', 'sort-by-rating', 'sort-by-games',
+      ]);
       expect(screen.getByText('Rating')).toBeTruthy();
+      expect(screen.getByText('Change')).toBeTruthy();
       expect(screen.queryByTestId('standings-global-rating-header')).toBeNull();
+      const metrics = screen.getByTestId('standings-metrics-10');
+      expect(within(metrics).getAllByText(/\S/).map((cell) => cell.props.children))
+        .toEqual(['8-2', '80%', 1520, 10, '+12']);
     });
   });
 
-  it('shows "PTS" header when a specific season is selected', async () => {
+  it('places PTS first among the season metrics in the header and rows', async () => {
     render(<LeagueDashboardTab leagueId={1} onPressPlayer={() => {}} />, { wrapper: makeWrapper() });
 
-    await waitFor(() => {
-      expect(screen.getByText('PTS')).toBeTruthy();
-    });
+    await screen.findByRole('button', { name: 'Sort by PTS' });
+    const scroll = screen.getByTestId('standings-metrics-scroll');
+    expect(within(scroll).getAllByRole('button').map((node) => node.props.testID).slice(0, 4)).toEqual([
+      'sort-by-rank', 'sort-by-name', 'sort-by-rating', 'sort-by-wins',
+    ]);
+    const metrics = screen.getByTestId('standings-metrics-10');
+    expect(within(metrics).getAllByText(/\S/).map((cell) => cell.props.children))
+      .toEqual([1520, '8-2', '80%', 10, 1643]);
   });
 });
 
@@ -419,8 +437,8 @@ describe('LeagueDashboardTab — sort', () => {
     mockGetLeagueStandings.mockResolvedValue({
       ...MOCK_STANDINGS_RESPONSE,
       standings: [
-        { ...MOCK_STANDINGS_RESPONSE.standings[0], rank: 1, display_name: 'P. Schwagler' },
-        { ...MOCK_STANDINGS_RESPONSE.standings[1], rank: 2, display_name: 'J. Smith' },
+        { ...MOCK_STANDINGS_RESPONSE.standings[0], rank: 1, display_name: 'Z. Dune' },
+        { ...MOCK_STANDINGS_RESPONSE.standings[1], rank: 2, display_name: 'A. Reef' },
       ],
     });
 
@@ -431,7 +449,7 @@ describe('LeagueDashboardTab — sort', () => {
 
     await waitFor(() => {
       const rows = screen.getAllByTestId(/standings-row/);
-      // 'Schwagler' < 'Smith' alphabetically
+      // 'Dune' < 'Reef' alphabetically
       expect(rows[0].props.testID).toBe('standings-row-10');
       expect(rows[1].props.testID).toBe('standings-row-11');
     });
