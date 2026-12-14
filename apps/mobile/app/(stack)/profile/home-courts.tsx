@@ -1,4 +1,4 @@
-import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
+import { hasUsableQueryData, shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useMemo, useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -46,7 +46,7 @@ export default function HomeCourtsScreen(): React.ReactNode {
   const currentDraft = draft?.owner === owner ? draft : null;
   const courtIds = currentDraft?.ids ?? savedCourtIds;
   const hasConflict = setHomeCourts.error instanceof HomeCourtsChangedError;
-  const canSave = playerId > 0 && homeCourtsQuery.isSuccess && !hasConflict && !setHomeCourts.isPending;
+  const canSave = playerId > 0 && hasUsableQueryData(homeCourtsQuery) && !hasConflict && !setHomeCourts.isPending;
   const editCourtIds = (edit: (ids: readonly number[]) => readonly number[]): void => {
     setDraft((current) => {
       const ownDraft = current?.owner === owner ? current : null;

@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -75,6 +76,7 @@ export default function DeleteAccountDialog({
           <AppText accessibilityRole="header" className="text-center text-[18px] font-bold text-default">
             {confirmingImmediate ? 'Permanently delete account?' : 'Delete account?'}
           </AppText>
+          <OfflineBanner visible={visible} />
           <AppText className="mt-sm text-center text-[14px] leading-5 text-muted">
             {confirmingImmediate
               ? 'This permanently removes your account and personal data now. This action cannot be undone.'
