@@ -16,6 +16,8 @@ import { render } from '@testing-library/react-native';
 
 // Capture the options passed to Stack.Screen so we can assert the sheet config.
 const mockCapturedScreenOptions: Array<Record<string, unknown>> = [];
+const mockFocused = jest.fn(() => true);
+const mockBannerVisibility = jest.fn();
 
 jest.mock('expo-router', () => {
   const React = require('react');
@@ -27,7 +29,7 @@ jest.mock('expo-router', () => {
     mockCapturedScreenOptions.push(options ?? {});
     return <View testID="stack-screen" />;
   };
-  return { Stack };
+  return { Stack, useIsFocused: mockFocused };
 });
 
 // Stub the screen — its behavior is tested separately.
@@ -36,7 +38,10 @@ jest.mock('@/components/screens/Games', () => {
   const { View } = require('react-native');
   return {
     __esModule: true,
-    AddNewPlayerScreen: () => <View testID="add-new-player-screen" />,
+    AddNewPlayerScreen: ({ offlineBannerVisible }: { offlineBannerVisible: boolean }) => {
+      mockBannerVisibility(offlineBannerVisible);
+      return <View testID="add-new-player-screen" />;
+    },
   };
 });
 
@@ -53,6 +58,8 @@ describe('app/(stack)/add-new-player — route wrapper', () => {
 
   beforeEach(() => {
     mockCapturedScreenOptions.length = 0;
+    mockFocused.mockReturnValue(true);
+    mockBannerVisibility.mockClear();
   });
 
   it('renders the AddNewPlayerScreen', () => {
@@ -68,5 +75,14 @@ describe('app/(stack)/add-new-player — route wrapper', () => {
     expect(options.sheetAllowedDetents).toEqual([1.0]);
     expect(options.sheetGrabberVisible).toBe(true);
     expect(options.gestureEnabled).toBe(true);
+  });
+
+  it('keeps the sheet mounted while releasing its banner when the route loses focus', () => {
+    const { getByTestId, rerender } = render(<AddNewPlayerRoute />);
+    expect(mockBannerVisibility).toHaveBeenLastCalledWith(true);
+    mockFocused.mockReturnValue(false);
+    rerender(<AddNewPlayerRoute />);
+    expect(getByTestId('add-new-player-screen')).toBeVisible();
+    expect(mockBannerVisibility).toHaveBeenLastCalledWith(false);
   });
 });
