@@ -264,6 +264,7 @@ function VisitorJoinBanner({
 
 interface TabContentProps {
   readonly leagueId: number | string;
+  readonly leagueName: string;
   readonly userRole: 'admin' | 'member' | null;
   readonly canUpload: boolean;
   readonly activeTab: LeagueDetailTab;
@@ -280,6 +281,7 @@ interface TabContentProps {
 
 function TabContent({
   leagueId,
+  leagueName,
   userRole,
   canUpload,
   activeTab,
@@ -315,6 +317,7 @@ function TabContent({
             importantForAccessibility={statsPlayerId != null ? 'no-hide-descendants' : 'auto'}>
             <LeagueDashboardTab
               leagueId={leagueId}
+              leagueName={leagueName}
               onPressPlayer={(id) => onViewPlayerStats(id)}
             />
           </View>
@@ -580,6 +583,7 @@ export default function LeagueDetailScreen({
         <View className="flex-1">
           <TabContent
             leagueId={resolvedId}
+            leagueName={detail.name}
             userRole={detail.user_role}
             canUpload={canAddGame}
             activeTab={activeTab}

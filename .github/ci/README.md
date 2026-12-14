@@ -1,12 +1,15 @@
 # Backend CI diagnostics
 
-Backend CI splits the complete pytest suite across two jobs with separate
+Backend CI splits the complete pytest suite across four jobs with separate
 PostgreSQL and Redis services. The `test-backend` job combines their coverage
-data and enforces the 82% threshold.
+data and enforces the 82% threshold. To compare two and four shards, dispatch
+the CI workflow twice on the same ref, choosing each shard count in turn. Use
+the time from workflow start to the final job, and compare shard execution and
+coverage-job queue time separately.
 
 Pytest assigns whole modules to shards using `backend_timings.json`. The weights
-are total module seconds from [this CI run](https://github.com/pschwagler/beach-kings/actions/runs/47609569226).
-To refresh the weights, sum JUnit testcase times by module across both diagnostic
+are total module seconds from [this CI run](https://github.com/pschwagler/beach-kings/actions/runs/47677005300).
+To refresh the weights, sum JUnit testcase times by module across all shard diagnostic
 artifacts. Newly added modules participate with a one-second default weight.
 Assignment is deterministic and each shard retains the original order for its
 selected tests.

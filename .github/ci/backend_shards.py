@@ -1,4 +1,4 @@
-"""Keep backend test modules intact while balancing two CI runners."""
+"""Keep backend test modules intact while balancing CI runners."""
 
 import json
 from pathlib import Path
@@ -6,10 +6,10 @@ from pathlib import Path
 import pytest
 
 
-def split_modules(modules, timings):
+def split_modules(modules, timings, shard_count=2):
     """Assign each collected module once, starting with the slowest."""
-    shards = (set(), set())
-    totals = [0.0, 0.0]
+    shards = tuple(set() for _ in range(shard_count))
+    totals = [0.0] * shard_count
 
     def duration(module):
         return timings.get(module, 1.0)
@@ -22,7 +22,8 @@ def split_modules(modules, timings):
 
 
 def pytest_addoption(parser):
-    parser.addoption("--backend-ci-shard", type=int, choices=(1, 2))
+    parser.addoption("--backend-ci-shard", type=int, choices=range(1, 5))
+    parser.addoption("--backend-ci-shard-count", type=int, choices=(2, 4), default=2)
 
 
 @pytest.hookimpl(trylast=True)
@@ -30,8 +31,11 @@ def pytest_collection_modifyitems(config, items):
     shard = config.getoption("--backend-ci-shard")
     if shard is None:
         return
+    shard_count = config.getoption("--backend-ci-shard-count")
+    if shard > shard_count:
+        raise pytest.UsageError(f"Backend shard {shard} exceeds shard count {shard_count}")
     timings = json.loads(Path(__file__).with_name("backend_timings.json").read_text())
-    modules = split_modules((item.path.name for item in items), timings)[shard - 1]
+    modules = split_modules((item.path.name for item in items), timings, shard_count)[shard - 1]
     if not modules:
         raise pytest.UsageError(f"Backend shard {shard} collected no test modules")
     deselected = [item for item in items if item.path.name not in modules]
