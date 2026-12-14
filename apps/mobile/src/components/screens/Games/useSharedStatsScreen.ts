@@ -7,6 +7,8 @@ import { presentRelationship, socialQueries } from '@/features/social';
 import { statsQueries, type MyStatsFilters } from '@/features/stats';
 import { mergeMatchupGames } from '@/features/stats/matchupGames';
 import { isAccessRevokedError } from '@/lib/apiError';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
+import { sameSharedHistoryRecord } from '@/features/stats/queries';
 
 export function useSharedStatsScreen(
   relationship: MyStatsRelationship | null, playerId: number, filters: MyStatsFilters,
@@ -19,12 +21,7 @@ export function useSharedStatsScreen(
   const pages = query.data?.pages;
   const firstPage = pages?.[0];
   const inconsistentPages = firstPage != null && pages?.slice(1).some((page) => (
-    page == null || page.has_hidden_games !== firstPage.has_hidden_games
-      || page.record.games_played !== firstPage.record.games_played
-      || page.record.wins !== firstPage.record.wins
-      || page.record.losses !== firstPage.record.losses
-      || page.record.ties !== firstPage.record.ties
-      || page.record.win_rate !== firstPage.record.win_rate
+    page == null || !sameSharedHistoryRecord(firstPage, page)
   )) === true;
   const { isError, isFetching } = query;
   const { queryKey } = options;
@@ -35,11 +32,8 @@ export function useSharedStatsScreen(
   }, [inconsistentPages, isError, isFetching, queryClient, queryKey]);
 
   const accessRevoked = isAccessRevokedError(query.error);
-  // A background refetch can get newer access on page one and then fail on a
-  // later page. TanStack retains the entire old result until the read succeeds.
-  const refreshingPages = (query.isRefetching || query.isPaused) && (pages?.length ?? 0) > 1;
   const history = accessRevoked ? null
-    : inconsistentPages || refreshingPages || query.isRefetchError ? undefined : firstPage;
+    : inconsistentPages || shouldShowQueryError(query) ? undefined : firstPage;
   const games = useMemo(() => mergeMatchupGames(pages), [pages]);
 
   const profileOptions = socialQueries.profile(userId, playerId, isAuthenticated && !accessRevoked
@@ -58,14 +52,9 @@ export function useSharedStatsScreen(
     && capability?.actions.friend_request && capability.actions.direct_message
     ? presentRelationship(status) : null;
 
-  const refreshHistory = async () => {
-    // Discard old cursors, including any in-flight Load more, and start from
-    // the first page. Only reset the exact viewer, player, and range.
-    await queryClient.resetQueries({ queryKey, exact: true }, { throwOnError: true });
-    return queryClient.getQueryState(queryKey);
-  };
   const onRefresh = () => Promise.all([
-    refreshHistory(),
+    // Cancel an in-flight next page and restart using fresh server cursors.
+    query.refetch({ cancelRefetch: true, throwOnError: true }),
     profileOptions.enabled && profile.refetch({ cancelRefetch: false }),
     friendOptions.enabled && friend.refetch({ cancelRefetch: false }),
     safetyOptions.enabled && safety.refetch({ cancelRefetch: false }),

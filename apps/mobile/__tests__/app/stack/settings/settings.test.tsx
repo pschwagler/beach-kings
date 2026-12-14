@@ -112,11 +112,9 @@ jest.mock('@/contexts/AuthContext', () => ({
   }),
 }));
 
-// Settings behavior is independent of the legacy fetch hook's async lifecycle.
-// Give these UI tests explicit, synchronous server state instead.
-jest.mock('@/hooks/useApi', () => ({
-  __esModule: true,
-  default: () => ({
+// Give Settings UI tests explicit server state.
+jest.mock('@/hooks/useCurrentPlayer', () => ({
+  useCurrentPlayer: () => ({
     data: mockCurrentPlayer,
     error: null,
     isLoading: false,

@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Info tab.
  *
@@ -271,7 +272,7 @@ export function useLeagueInfoTab(
   return {
     info: infoQuery.data ?? null,
     isLoading: infoQuery.isLoading,
-    isError: infoQuery.isError,
+    isError: shouldShowQueryError(infoQuery),
     onRetry: async () => {
       await infoQuery.refetch();
     },

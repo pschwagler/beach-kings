@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, renderHook, waitFor } from '@testing-library/react-native';
-import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { createQueryClient } from '@/infrastructure/query/client';
 import * as SecureStore from 'expo-secure-store';
 import type { TeamTournament, TeamTournamentFixtureGame, TournamentGameNumber, TournamentLiveClaimResult, TournamentLiveWriteInput } from '@beach-kings/shared';
 import { api } from '@/lib/api';
@@ -36,7 +37,8 @@ function applyPoints(input: TournamentLiveWriteInput) {
 }
 
 function mount(gameNumber?: TournamentGameNumber) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = createQueryClient();
+  client.setDefaultOptions({ queries: { retry: false } });
   client.setQueryData(tournamentKeys.detail(1, 1), server);
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const hook = renderHook(() => {

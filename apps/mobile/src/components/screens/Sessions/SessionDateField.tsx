@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useCallback, useMemo, useState } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -158,6 +159,7 @@ export default function SessionDateField({
               className="rounded-t-[24px] bg-surface px-4 pb-8 pt-2"
             >
               <View className="mb-2 h-1 w-9 self-center rounded-full bg-strong" />
+              <OfflineBanner visible={pickerOpen} />
               <View className="min-h-touch flex-row items-center justify-between">
                 <TouchableOpacity
                   testID={`${testID}-cancel`}

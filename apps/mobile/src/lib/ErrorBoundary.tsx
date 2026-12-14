@@ -4,6 +4,7 @@
  * Must be a class component — React only supports componentDidCatch in classes.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { ReactNode } from 'react';
 import { View } from 'react-native';
 import AppText from '@/components/ui/AppText';
@@ -23,6 +24,7 @@ function DefaultErrorFallback({
   const palette = usePaletteColors();
   return (
     <SafeAreaView style={{ flex: 1 }} className="bg-surface">
+      <OfflineBanner />
       <View className="flex-1 items-center justify-center px-xl gap-lg">
         <AlertTriangleIcon size={48} color={palette.warning} />
         <AppText className="text-xl font-semibold text-default text-center">

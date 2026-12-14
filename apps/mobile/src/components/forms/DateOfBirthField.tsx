@@ -9,6 +9,7 @@
  * lets zod produce user-visible errors.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { forwardRef, useCallback, useMemo, useState } from 'react';
 import { View, TextInput, Pressable, Platform, Modal } from 'react-native';
 import AppText from '@/components/ui/AppText';
@@ -172,6 +173,7 @@ const DateOfBirthField = forwardRef<TextInput, DateOfBirthFieldProps>(
                 className="bg-surface rounded-t-2xl pb-xl"
                 onPress={(e) => e.stopPropagation()}
               >
+                <OfflineBanner visible={pickerOpen} />
                 <View className="flex-row justify-end px-lg pt-md">
                   <Pressable onPress={closePicker} hitSlop={8}>
                     <AppText className="text-body font-semibold text-brand-teal">

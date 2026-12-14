@@ -5,6 +5,7 @@
  * and manages the send-message form state.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/contexts/AuthContext';
@@ -161,7 +162,7 @@ export function useMessageThreadScreen(
   return {
     messages,
     isLoading: threadQuery.isPending,
-    error: threadQuery.error,
+    error: shouldShowQueryError(threadQuery) ? threadQuery.error : null,
     isRefreshing: false,
     messageText,
     setMessageText,

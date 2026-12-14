@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useState } from "react";
 import { Modal, Pressable, ScrollView, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -59,6 +60,7 @@ export default function TournamentManageSheet({
       onDismiss={onDismiss}
     >
       <SafeAreaView className="flex-1 bg-page" edges={["top"]} testID="tournament-manage-sheet">
+        <OfflineBanner visible={visible} />
         <TopNav
           title="Manage tournament"
           rightAction={

@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useCallback, useRef, useState } from 'react';
 import { Modal, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -77,6 +78,7 @@ export default function TournamentTieSheet({ event, pool, tie, onClose, onResolv
         <Pressable onPress={onClose} disabled={saving} accessibilityRole="button" accessibilityLabel="Close tiebreak"
           className="min-h-[44px] justify-center px-1"><AppText className="font-semibold text-inverse">Done</AppText></Pressable>
       } />
+      <OfflineBanner />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 14, paddingBottom: 40 }}>
         <AppText className="text-[13px] font-bold text-brand-teal">{poolName(pool)}</AppText>
         {result ? <>

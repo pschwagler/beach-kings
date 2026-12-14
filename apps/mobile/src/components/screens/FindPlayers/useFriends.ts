@@ -20,6 +20,7 @@
  * in when it lands.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { hapticMedium } from '@/utils/haptics';
@@ -166,9 +167,9 @@ export function useFriends(options: UseFriendsOptions = {}): UseFriendsResult {
     suggestions,
     isLoadingFriends,
     isLoadingSuggestions,
-    friendsError: friendsQuery.error,
-    friendRequestsError: requestsQuery.error,
-    suggestionsError: suggestionsQuery.error,
+    friendsError: shouldShowQueryError(friendsQuery) ? friendsQuery.error : null,
+    friendRequestsError: shouldShowQueryError(requestsQuery) ? requestsQuery.error : null,
+    suggestionsError: shouldShowQueryError(suggestionsQuery) ? suggestionsQuery.error : null,
     isRefreshingFriends: false,
     onRefreshFriends,
     onRetryFriends,

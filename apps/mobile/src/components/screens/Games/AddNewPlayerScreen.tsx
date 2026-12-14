@@ -9,6 +9,7 @@
  * Mirrors mobile-audit/wireframes/score-add-guest.html for layout/copy.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useState, useEffect, useRef } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -134,7 +135,7 @@ function SubmitButton({
 // Screen
 // ---------------------------------------------------------------------------
 
-export default function AddNewPlayerScreen(): React.ReactNode {
+export default function AddNewPlayerScreen({ offlineBannerVisible = true }: { readonly offlineBannerVisible?: boolean }): React.ReactNode {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { request, setResult } = useAddNewPlayer();
@@ -240,6 +241,7 @@ export default function AddNewPlayerScreen(): React.ReactNode {
 
   return (
     <View className="flex-1 bg-page">
+      <OfflineBanner visible={offlineBannerVisible} />
       {/* Title row — the formSheet grabber + swipe replaces the X close.
           At full detent (1.0) the sheet covers the status bar, so pad top
           by the safe-area inset to keep the title below the system clock. */}

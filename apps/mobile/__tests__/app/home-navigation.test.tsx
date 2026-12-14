@@ -84,6 +84,19 @@ it('does not mount a native iOS refresh control when background Home queries fet
   expect(screen.UNSAFE_queryAllByType(RefreshControl)).toHaveLength(0);
 });
 
+it('keeps loaded Home sections visible after a transient refresh failure', () => {
+  resetDashboardState();
+  const error = Object.assign(new Error('Network Error'), { isAxiosError: true });
+  for (const key of ['activeSession', 'leagues', 'matches', 'courts']) {
+    mockDashboardState[key] = { ...(mockDashboardState[key] as object), isError: true, isSuccess: false, error };
+  }
+  const screen = render(<HomeScreen />);
+  expect(screen.getByTestId('home-feedback')).toBeVisible();
+  expect(screen.queryByText('Could not load your recent games.')).toBeNull();
+  expect(screen.queryByText('Could not load your leagues.')).toBeNull();
+  expect(screen.queryByText('Could not load nearby courts.')).toBeNull();
+});
+
 jest.mock('expo-router', () => {
   const React = require('react');
   const { View, Text } = require('react-native');

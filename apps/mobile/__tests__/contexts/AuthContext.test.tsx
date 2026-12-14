@@ -9,6 +9,7 @@ import { Text } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { render, act, waitFor, fireEvent } from '@testing-library/react-native';
 import { renderHook } from '@testing-library/react-native';
+import { onlineManager } from '@tanstack/react-query';
 
 // ---------------------------------------------------------------------------
 // Mocks
@@ -706,7 +707,7 @@ describe('AuthProvider — verifyPhone', () => {
 });
 
 describe('AuthProvider — logout', () => {
-  it('clears tokens and transitions to unauthenticated', async () => {
+  it.each([true, false])('clears tokens and transitions to unauthenticated with online=%s', async (online) => {
     mockGetStoredTokens.mockResolvedValue({
       accessToken: 'valid',
       refreshToken: 'ref',
@@ -729,9 +730,15 @@ describe('AuthProvider — logout', () => {
     const { result } = renderHook(() => useAuth(), { wrapper });
     await waitFor(() => expect(result.current.isAuthenticated).toBe(true));
 
-    await act(async () => {
-      await result.current.logout();
-    });
+    if (!online) mockLogout.mockRejectedValueOnce(new Error('Network Error'));
+    onlineManager.setOnline(online);
+    try {
+      await act(async () => {
+        await result.current.logout();
+      });
+    } finally {
+      onlineManager.setOnline(true);
+    }
 
     expect(mockLogout).toHaveBeenCalledTimes(1);
     expect(mockRetirePushInstallation).toHaveBeenCalledTimes(1);

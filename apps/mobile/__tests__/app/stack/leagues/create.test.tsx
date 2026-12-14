@@ -462,7 +462,8 @@ describe('CreateLeagueScreen — submit', () => {
     mockCreateLeague.mockResolvedValue({ id: 88 });
     render(<CreateLeagueRoute />);
 
-    fireEvent.press(await screen.findByTestId('location-picker-row'));
+    await waitFor(() => expect(screen.getByTestId('location-picker-row').props.accessibilityState?.disabled).toBe(false));
+    fireEvent.press(screen.getByTestId('location-picker-row'));
     fireEvent.press(await screen.findByTestId('location-modal-option-socal_sd'));
     expect(await screen.findByTestId('confirm-suggested-court')).toBeTruthy();
     fireEvent.changeText(screen.getByTestId('league-name-input'), 'Manual Metro League');
@@ -489,7 +490,8 @@ describe('CreateLeagueScreen — submit', () => {
     mockCreateLeague.mockResolvedValue({ id: 91 });
     render(<CreateLeagueRoute />);
 
-    fireEvent.press(await screen.findByTestId('location-picker-row'));
+    await waitFor(() => expect(screen.getByTestId('location-picker-row').props.accessibilityState?.disabled).toBe(false));
+    fireEvent.press(screen.getByTestId('location-picker-row'));
     fireEvent.press(await screen.findByTestId('location-modal-option-socal_la'));
     await act(async () => {
       resolvePosition({ coords: { latitude: 32.7, longitude: -117.2 } });
@@ -514,7 +516,8 @@ describe('CreateLeagueScreen — submit', () => {
     const client = makeClient();
     render(<CreateLeagueRoute />, client);
 
-    fireEvent.press(await screen.findByTestId('location-picker-row'));
+    await waitFor(() => expect(screen.getByTestId('location-picker-row').props.accessibilityState?.disabled).toBe(false));
+    fireEvent.press(screen.getByTestId('location-picker-row'));
     fireEvent.press(await screen.findByTestId('location-modal-option-socal_sd'));
     await waitFor(() => {
       expect(screen.getByTestId('court-picker-row').props.accessibilityState?.disabled).toBe(false);

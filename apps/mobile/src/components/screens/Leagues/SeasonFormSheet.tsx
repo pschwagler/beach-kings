@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useEffect, useMemo, useState } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -245,6 +246,7 @@ export default function SeasonFormSheet({
         <Pressable testID="season-form-backdrop" className="flex-1" onPress={onClose} />
         <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           <View className="bg-surface rounded-t-[20px] max-h-[88%]">
+            <OfflineBanner visible={visible} />
             <View className="px-4 pt-4">
               <View className="flex-row items-center justify-between mb-2">
                 <AppText className="text-[18px] font-bold text-default">

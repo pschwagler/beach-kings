@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useEffect, useReducer } from 'react';
 import { AccessibilityInfo, Platform } from 'react-native';
 import { useIsFocused } from 'expo-router';
@@ -75,12 +76,12 @@ export function useCourtDetailScreen(idOrSlug: number | string) {
     },
     attendanceSection: {
       attendance: attendance.data,
-      attendanceError: attendance.isError,
+      attendanceError: shouldShowQueryError(attendance),
       onRetryAttendance: () => { void attendance.refetch(refreshOptions); },
       activeUntil,
       canCheckIn: hasPlayer,
       isStatusLoading: userId > 0 && (player.isPending || (hasPlayer && (status.isPending || awaitingCheckInConfirmation))),
-      statusError: status.isError || player.isError,
+      statusError: shouldShowQueryError(status) || shouldShowQueryError(player),
       onRetryStatus: () => {
         if (player.isError) void player.refetch(refreshOptions);
         else void status.refetch(refreshOptions);

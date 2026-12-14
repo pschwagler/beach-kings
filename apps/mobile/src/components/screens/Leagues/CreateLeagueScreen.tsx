@@ -11,6 +11,7 @@
  * never enter the create payload until the user explicitly confirms them.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useRef, useState, useMemo } from "react";
 import AppText from '@/components/ui/AppText';
 import {
@@ -332,6 +333,7 @@ function LocationPickerModal({
       onRequestClose={onClose}
     >
       <SafeAreaView className="flex-1 bg-page" edges={["top"]}>
+        <OfflineBanner visible={visible} />
         <View className="flex-row items-center px-4 pt-2 pb-3 border-b border-divider">
           <AppText className="flex-1 text-[17px] font-semibold text-default">
             Select Location

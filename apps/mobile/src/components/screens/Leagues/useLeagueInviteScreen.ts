@@ -5,6 +5,7 @@
  * manages search text and selected player IDs, and applies consent-aware adds.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
@@ -119,7 +120,7 @@ export function useLeagueInviteScreen(
   return {
     players: playersQuery.data ?? [],
     isLoading: playersQuery.isLoading,
-    isError: playersQuery.isError,
+    isError: shouldShowQueryError(playersQuery),
     searchQuery,
     selectedIds,
     isSending,

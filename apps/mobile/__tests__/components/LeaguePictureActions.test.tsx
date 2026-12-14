@@ -26,7 +26,7 @@ jest.mock('expo-image-picker', () => ({
 }));
 beforeEach(() => {
   mockUserId = 1;
-  mockQuery = { data: { data_uri: null, revision: null }, isPending: false, isError: false, refetch: mockRefetch };
+  mockQuery = { data: { data_uri: null, revision: null }, error: null, isPending: false, isError: false, refetch: mockRefetch };
   mockChange.mockReset().mockResolvedValue(undefined);
   mockPick.mockReset().mockResolvedValue({ canceled: false, assets: [{ uri: 'file:///picture.jpg', mimeType: 'image/jpeg' }] });
 });

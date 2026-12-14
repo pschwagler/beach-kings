@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
@@ -74,7 +75,7 @@ export default function ScoresheetScreen({
   );
   const error =
     vm.error ??
-    (vm.jobQuery.isError
+    (shouldShowQueryError(vm.jobQuery)
       ? "Could not check progress. Check your connection and retry."
       : null) ??
     (vm.jobQuery.data?.status === "FAILED"

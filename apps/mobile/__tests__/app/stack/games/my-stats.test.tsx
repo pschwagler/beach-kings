@@ -825,6 +825,24 @@ describe('Shared stats', () => {
     );
   });
 
+  it('retains loaded history when a refresh fails before receiving any changed visibility', async () => {
+    const cursor = { id: 32, session_date: '2026-11-25' };
+    mockGetMyStatsSharedHistory
+      .mockResolvedValueOnce({ ...history, next_cursor: cursor })
+      .mockResolvedValueOnce({ ...history, games: [{ ...history.games[0], id: 31, my_score: 21, opponent_score: 8 }] })
+      .mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+    const client = makeClient();
+    render(<SharedStatsRoute />, client);
+    expect(await screen.findByText('18-21')).toBeTruthy();
+    fireEvent.press(screen.getByRole('button', { name: 'Load more games' }));
+    expect(await screen.findByText('21-8')).toBeTruthy();
+    await act(async () => {
+      await client.refetchQueries({ queryKey: statsKeys.sharedHistory(7, 'opponent', 10, { days: 30, league_id: 2 }) });
+    });
+    expect(screen.getByText('18-21')).toBeVisible();
+    expect(screen.getByText('21-8')).toBeVisible();
+  });
+
   it('keeps the known active player name plain when the all-time range is empty and the profile is unavailable', async () => {
     mockLocalSearchParams.mockReturnValue({ id: '10', relationship: 'partner' });
     mockGetMyStatsSharedHistory.mockResolvedValue(emptyHistory);

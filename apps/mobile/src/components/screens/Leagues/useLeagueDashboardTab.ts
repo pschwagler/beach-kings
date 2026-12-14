@@ -1,3 +1,5 @@
+import { leagueQueries } from '@/features/leagues';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 /**
  * Data hook for the League Dashboard (Standings) tab.
  *
@@ -61,12 +63,8 @@ export function useLeagueDashboardTab(leagueId: number | string): UseLeagueDashb
   });
 
   const seasonsQuery = useQuery({
-    queryKey: leagueKeys.seasons(userId, leagueId),
-    queryFn: async (): Promise<readonly SeasonPickerEntry[]> => {
-      const rows = await api.getLeagueSeasons(Number(leagueId));
-      return rows.map(toSeasonPickerEntry);
-    },
-    enabled: userId > 0,
+    ...leagueQueries.seasons(userId, leagueId),
+    select: (rows): readonly SeasonPickerEntry[] => rows.map(toSeasonPickerEntry),
   });
 
   // Auto-init: prefer the API's canonical active season. The list remains
@@ -113,12 +111,12 @@ export function useLeagueDashboardTab(leagueId: number | string): UseLeagueDashb
   // preventing a false empty-state flash for zero-season leagues. Excludes the
   // seasons-query-error case: if the seasons fetch failed the effect never runs,
   // so we must fall through to the error state rather than spin forever.
-  const isUninitialised = selectedSeasonId === null && !seasonsQuery.isError;
+  const isUninitialised = selectedSeasonId === null && !shouldShowQueryError(seasonsQuery);
 
   const isLoading = isUninitialised || seasonsQuery.isLoading || standingsQuery.isLoading;
 
   const isError =
-    (standingsQuery.isError || seasonsQuery.isError) && !isLoading;
+    (shouldShowQueryError(standingsQuery) || shouldShowQueryError(seasonsQuery)) && !isLoading;
 
   return {
     standings: standingsQuery.data?.standings ?? [],

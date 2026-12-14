@@ -289,7 +289,7 @@ export function useScoreGameScreen(
   );
   const isSearching =
     search.trim() !== "" &&
-    (debouncedSearch !== search || searchQuery.isFetching);
+    (debouncedSearch !== search || (searchQuery.data === undefined && searchQuery.isFetching));
 
   // --- Seated player IDs (those already on a team) ---
   // Seated players are shown on the scoreboard with their team — repeating

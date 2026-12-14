@@ -42,9 +42,8 @@ import { useAuth } from '@/contexts/AuthContext';
 import SigninEmailPrompt from '@/features/auth/SigninEmailPrompt';
 import { useTheme } from '@/contexts/ThemeContext';
 import { usePaletteColors } from '@/theme/usePaletteColors';
-import useApi from '@/hooks/useApi';
+import { useCurrentPlayer } from '@/hooks/useCurrentPlayer';
 import { api } from '@/lib/api';
-import type { Player } from '@beach-kings/shared';
 import { useConnectedAccounts } from './useConnectedAccounts';
 import DeleteAccountDialog from './DeleteAccountDialog';
 import { BrandMark } from '@/components/brand/BrandImage';
@@ -200,10 +199,7 @@ export default function SettingsScreen(): React.ReactNode {
     handleConnectApple,
   } = useConnectedAccounts();
 
-  const { data: player } = useApi<Player>(
-    () => api.getCurrentUserPlayer(),
-    [],
-  );
+  const { data: player } = useCurrentPlayer();
 
   const ownerEmail = user?.email ?? 'Not set';
 

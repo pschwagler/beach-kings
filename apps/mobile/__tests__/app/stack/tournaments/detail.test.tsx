@@ -261,7 +261,7 @@ it('confirms starting play and updates management when the phase changes', async
     expect(confirm?.onPress).toBeDefined();
     await act(async () => { confirm?.onPress?.(); });
     const sheet = within(screen.getByTestId('tournament-manage-sheet'));
-    expect(sheet.getByText('0 of 6 pool games complete')).toBeTruthy();
+    expect(await sheet.findByText('0 of 6 pool games complete')).toBeTruthy();
     expect(sheet.queryByText('Edit setup')).toBeNull();
     expect(sheet.queryByText('Cancel tournament')).toBeNull();
   } finally {

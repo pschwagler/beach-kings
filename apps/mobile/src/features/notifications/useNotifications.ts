@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { Notification } from '@beach-kings/shared';
 import { useAuth } from '@/contexts/AuthContext';
 import { api } from '@/lib/api';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import {
   applyMarkAllNotificationsRead,
   applyMarkNotificationRead,
@@ -136,6 +137,7 @@ export function useNotifications() {
 
   return {
     ...feed,
+    error: shouldShowQueryError(feed) ? feed.error : null,
     refetch,
     isRefetching:
       feed.isRefetching ||

@@ -77,6 +77,27 @@ export function shouldRetryQuery(
   return failureCount < MAX_QUERY_RETRIES && isRetryableQueryError(error);
 }
 
+/** Surface initial and authoritative read failures even when a cache exists. */
+export function shouldShowQueryError(query: {
+  readonly data: unknown;
+  readonly error: unknown;
+  readonly isError: boolean;
+}): boolean {
+  return query.isError && (query.data === undefined || !isRetryableQueryError(query.error));
+}
+
+export function shouldShowReadError(data: unknown, error: unknown): boolean {
+  return error != null && (data === undefined || !isRetryableQueryError(error));
+}
+
+export function hasUsableQueryData<T>(query: {
+  readonly data: T | undefined;
+  readonly error: unknown;
+  readonly isError: boolean;
+}): query is typeof query & { readonly data: T } {
+  return query.data !== undefined && !shouldShowQueryError(query);
+}
+
 function retryAfterMs(error: unknown): number | null {
   const headers = asHttpError(error)?.response?.headers;
   const raw = headers?.['retry-after'] ?? headers?.['Retry-After'];
