@@ -3,6 +3,7 @@
  */
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
+import { Animated } from 'react-native';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -32,9 +33,10 @@ describe('RecentGamesScroll', () => {
     expect(getByText('No games yet')).toBeTruthy();
   });
 
-  it('renders a win card for result "W"', () => {
+  it('renders both teams and puts the date and league in the group heading', () => {
     const match = {
       id: 1,
+      session_id: 11,
       result: 'W',
       score: '21-18',
       partner: 'Ben',
@@ -43,12 +45,12 @@ describe('RecentGamesScroll', () => {
       date: '2026-04-01',
       league_name: 'South Bay',
     };
-    const { getByText } = render(
-      <RecentGamesScroll matches={[match] as any} />,
-    );
+    const { getByText, getByRole } = render(<RecentGamesScroll matches={[match]} />);
     expect(getByText('Win')).toBeTruthy();
     expect(getByText('21-18')).toBeTruthy();
-    expect(getByText('Apr 1 · South Bay')).toBeTruthy();
+    expect(getByRole('header', { name: 'April 1, 2026, South Bay' })).toBeTruthy();
+    expect(getByText(/South Bay/)).toBeTruthy();
+    expect(getByRole('link', { name: /You and Ben, versus Chris and Dee, April 1, 2026, South Bay/ })).toBeTruthy();
   });
 
   it('renders a loss card when result is not a win', () => {
@@ -68,20 +70,19 @@ describe('RecentGamesScroll', () => {
     expect(queryByText('Loss')).toBeNull();
   });
 
-  it('shows an open session as understated text alongside a known result', () => {
-    const match = { id: 3, result: 'W', session_status: 'pending' };
-    const { getByText } = render(
-      <RecentGamesScroll matches={[match] as any} />,
-    );
+  it('keeps open session status available to screen readers without adding a line to a result', () => {
+    const match = { id: 3, result: 'W', session_id: 31, session_status: 'pending' };
+    const { getByText, queryByText, getByRole } = render(<RecentGamesScroll matches={[match]} />);
     expect(getByText('Win')).toBeTruthy();
-    expect(getByText('Session open')).toBeTruthy();
+    expect(queryByText('Session open')).toBeNull();
+    expect(getByRole('link', { name: /Session awaiting submission/ })).toBeTruthy();
   });
 
-  it('uses the open session status in place of a generic pending result', () => {
+  it('shows Pending when an open session has no result', () => {
     const match = { id: 3, session_status: 'active' };
     const { getByText, queryByText } = render(<RecentGamesScroll matches={[match]} />);
-    expect(getByText('Session open')).toBeTruthy();
-    expect(queryByText('Pending')).toBeNull();
+    expect(getByText('Pending')).toBeTruthy();
+    expect(queryByText('Session open')).toBeNull();
   });
 
   it('keeps play type and rating status in the card’s accessible name without visual badges', () => {
@@ -101,7 +102,7 @@ describe('RecentGamesScroll', () => {
     ).toBeTruthy();
   });
 
-  it('caps the number of visible cards at maxItems', () => {
+  it('supports a smaller preview limit', () => {
     const matches = Array.from({ length: 12 }, (_, i) => ({
       id: i + 1,
       session_id: i + 1,
@@ -109,27 +110,95 @@ describe('RecentGamesScroll', () => {
       score: `21-${i}`,
     }));
     const { getAllByLabelText, getByTestId } = render(
-      <RecentGamesScroll matches={matches as any} maxItems={3} />,
+      <RecentGamesScroll matches={matches} maxItems={3} />,
     );
     expect(getAllByLabelText(/^Win/)).toHaveLength(3);
-    expect(getByTestId('recent-games-row').props).toMatchObject({
-      horizontal: true,
-      snapToInterval: 184.5,
-    });
+    expect(getByTestId('recent-games-row').props.horizontal).toBe(true);
   });
 
-  it('displays two recent games side by side without scrolling by default', () => {
-    const matches = Array.from({ length: 3 }, (_, i) => ({
+  it('offers up to eight cards in the horizontal preview', () => {
+    const matches = Array.from({ length: 9 }, (_, i) => ({
       id: i + 1,
       session_id: i + 1,
       result: 'W',
       score: `21-${i}`,
+      date: '2026-04-01',
     }));
     const { getAllByRole, getByTestId } = render(<RecentGamesScroll matches={matches} />);
-    expect(getByTestId('recent-games-row').props.horizontal).toBeUndefined();
+    expect(getByTestId('recent-games-row').props.horizontal).toBe(true);
+    expect(getAllByRole('link')).toHaveLength(8);
+    expect(getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('starts with a fresh scroll position after leaving the stacked layout', () => {
+    const animatedEvent = jest.spyOn(Animated, 'event');
+    const games = [{ id: 1, session_id: 11, date: '2026-04-01' }, { id: 2, session_id: 12, date: '2026-04-01' }];
+    const scrollOffset = () => {
+      const mapping = animatedEvent.mock.calls.at(-1)?.[0][0] as
+        { nativeEvent: { contentOffset: { x: Animated.Value } } } | null | undefined;
+      return mapping?.nativeEvent.contentOffset.x;
+    };
+    try {
+      const { queryByTestId, rerender } = render(<RecentGamesScroll matches={games} />);
+      const firstOffset = scrollOffset();
+
+      useWindowDimensionsSpy.mockReturnValue({ ...defaultDimensions, fontScale: 2 });
+      rerender(<RecentGamesScroll matches={games} />);
+      expect(queryByTestId('recent-games-row')).toBeNull();
+
+      useWindowDimensionsSpy.mockReturnValue(defaultDimensions);
+      rerender(<RecentGamesScroll matches={games} />);
+      const nextOffset = scrollOffset();
+      expect(firstOffset).toBeDefined();
+      expect(nextOffset).toBeDefined();
+      expect(nextOffset).not.toBe(firstOffset);
+    } finally {
+      animatedEvent.mockRestore();
+    }
+  });
+
+  it('groups interleaved games by calendar day and keeps undated games at the end', () => {
+    const { getAllByRole } = render(<RecentGamesScroll matches={[
+      { id: 1, session_id: 11, score: '21-18', date: '2026-04-01' },
+      { id: 2, session_id: 12, score: '21-19', date: '2026-04-02' },
+      { id: 3, session_id: 13, score: '21-15', date: '4/1/2026' },
+      { id: 4, session_id: 14, score: '21-17', date: '2026-04-02T11:00:00' },
+      { id: 5, session_id: 15, score: '21-16', date: 'unknown' },
+      { id: 6, session_id: 16, score: '21-14' },
+    ]} />);
+
+    expect(getAllByRole('header').map((header) => header.props.accessibilityLabel)).toEqual([
+      'April 2, 2026, Pickup', 'April 1, 2026, Pickup', 'Date unavailable, Pickup',
+    ]);
     expect(getAllByRole('link').map((card) => card.props.accessibilityLabel)).toEqual([
-      'Win, 21-0, Pickup game',
-      'Win, 21-1, Pickup game',
+      'Pending game, 21-19, Pickup game, April 2, 2026',
+      'Pending game, 21-17, Pickup game, April 2, 2026',
+      'Pending game, 21-18, Pickup game, April 1, 2026',
+      'Pending game, 21-15, Pickup game, April 1, 2026',
+      'Pending game, 21-16, Pickup game',
+      'Pending game, 21-14, Pickup game',
+    ]);
+  });
+
+  it('gives league and pickup games on the same day their own headings in play order', () => {
+    const date = '2026-04-01';
+    const { getAllByRole } = render(<RecentGamesScroll matches={[
+      { id: 1, session_id: 11, score: '21-18', date, league_id: 5, league_name: 'South Bay' },
+      { id: 2, session_id: 12, score: '21-19', date, league_id: 5, league_name: 'South Bay' },
+      { id: 3, session_id: 13, score: '21-15', date },
+      { id: 4, session_id: 14, score: '21-17', date, league_id: 5, league_name: 'South Bay' },
+      { id: 5, session_id: 15, score: '21-16', date, league_id: 6, league_name: 'South Bay' },
+    ]} />);
+
+    expect(getAllByRole('header').map((header) => header.props.accessibilityLabel)).toEqual([
+      'April 1, 2026, South Bay', 'April 1, 2026, Pickup', 'April 1, 2026, South Bay', 'April 1, 2026, South Bay',
+    ]);
+    expect(getAllByRole('link').map((card) => card.props.accessibilityLabel)).toEqual([
+      'Pending game, 21-18, League game, April 1, 2026, South Bay',
+      'Pending game, 21-19, League game, April 1, 2026, South Bay',
+      'Pending game, 21-15, Pickup game, April 1, 2026',
+      'Pending game, 21-17, League game, April 1, 2026, South Bay',
+      'Pending game, 21-16, League game, April 1, 2026, South Bay',
     ]);
   });
 
@@ -234,7 +303,9 @@ it.each([{ fontScale: 2 }, { width: 320 }])(
     useWindowDimensionsSpy.mockReturnValue({ ...defaultDimensions, ...dimensions });
     const { queryByTestId, getAllByRole } = render(
       <>
-        <RecentGamesScroll matches={[{ id: 1, session_id: 11 }, { id: 2, session_id: 12 }]} />
+        <RecentGamesScroll matches={[
+          { id: 1, session_id: 11 }, { id: 2, session_id: 12 }, { id: 3, session_id: 13 },
+        ]} />
         <LeaguesScroll leagues={[{ id: 1, name: 'Indoor' }, { id: 2, name: 'Beach' }] as any} />
       </>,
     );
