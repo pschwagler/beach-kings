@@ -43,6 +43,7 @@ test.describe('Placeholder Claim', () => {
       await auth.waitForModal();
       await auth.completeAdultEligibility();
       await auth.fillEmail(email);
+      await page.getByRole('button', { name: 'Use a password instead' }).click();
       await auth.fillPassword('Test1234');
       await auth.fillFullName('Invite Recipient');
       await auth.submit();
@@ -57,7 +58,7 @@ test.describe('Placeholder Claim', () => {
       const returningInvite = new InvitePage(reopened);
       await returningInvite.goto(inviteToken);
       await reopened.getByRole('button', { name: 'Claim My Matches' }).click();
-      await reopened.getByRole('button', { name: 'View My Games' }).click();
+      await expect(reopened).toHaveURL(/tab=my-games/);
       await expect(reopened.locator('.dashboard-match-league').first()).toBeVisible();
       expect(await getMatchIsRanked(matchId)).toBe(true);
       await returningInvite.goto(inviteToken);
@@ -109,12 +110,8 @@ test.describe('Placeholder Claim', () => {
     // Click claim
     await invitePage.clickClaim();
 
-    // Verify success heading
-    const successHeading = await invitePage.getHeading();
-    expect(successHeading).toContain('Matches Claimed');
-
-    const isSuccess = await invitePage.isClaimSuccess();
-    expect(isSuccess).toBe(true);
+    await expect(p2).toHaveURL(/tab=my-games/);
+    await expect(p2.locator('.dashboard-match-league').first()).toBeVisible();
 
     // DB verification: match should now be ranked
     const isRanked = await getMatchIsRanked(matchId);
@@ -317,3 +314,44 @@ test.describe('Placeholder Claim', () => {
     expect(await getMatchIsRanked(matchId)).toBe(false);
   });
 });
+
+for (const method of ['link', 'code']) {
+  test(`passwordless invite signup via ${method} opens the claimed games without a profile gate`, async ({ page, leagueWithPlaceholder }) => {
+    const { inviteToken, matchId } = leagueWithPlaceholder;
+    const email = `invited-${generateTestPhoneNumber().slice(1)}@example.com`;
+    try {
+      await page.setViewportSize({ width: 360, height: 760 });
+      const invite = new InvitePage(page);
+      await invite.goto(inviteToken);
+      await invite.clickSignUp();
+      const auth = new AuthPage(page);
+      await auth.waitForModal();
+      await auth.completeAdultEligibility();
+      await auth.fillEmail(email);
+      await auth.fillFullName('Invite Recipient');
+      await expect(page.locator('input[name="password"]')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
+      const input = page.locator('input[name="code"]');
+      await expect(input).toBeVisible();
+      const { rows } = await executeQuery(
+        'SELECT code, signin_state FROM verification_codes WHERE signin_address = $1 AND NOT used',
+        [email]
+      );
+      if (method === 'link') {
+        const confirmation = await page.context().newPage();
+        await confirmation.goto(new URL('/email-confirm#' + rows[0].signin_state.link, page.url()).href);
+        await confirmation.getByRole('button', { name: 'Continue to my invite' }).click();
+        await expect(confirmation).toHaveURL(/tab=my-games/);
+      } else {
+        await input.fill(rows[0].code);
+        await page.getByRole('button', { name: 'Continue with code' }).click();
+      }
+      await expect(page).toHaveURL(/tab=my-games/);
+      await expect(page.locator('.dashboard-match-league').first()).toBeVisible();
+      await expect(page.getByText('Complete Your Profile')).toHaveCount(0);
+      expect(await getMatchIsRanked(matchId)).toBe(true);
+    } finally {
+      await cleanupTestData(email);
+    }
+  });
+}

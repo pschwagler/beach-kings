@@ -299,3 +299,27 @@ async def send_password_reset_code_email(
     return await _send_code_email(
         email, subject, body, session=session, idempotency_key=idempotency_key
     )
+
+
+async def send_signin_link_email(
+    email: str, link: str, code: str, *, session: AsyncSession, idempotency_key: str
+) -> bool:
+    """The fragment stays out of HTTP access logs and preview requests."""
+    from backend.utils.frontend_url import get_frontend_base_url
+
+    url = f"{get_frontend_base_url()}/email-confirm#{link}"
+    body = (
+        f"Continue to {APP_NAME}\n\n"
+        f"Open this link in the browser where you started:\n{url}\n\n"
+        f"On another device or browser? Enter this code on the original screen:\n{code}\n\n"
+        "The link and code expire in 10 minutes. Only the latest email works. "
+        "Use either once. Never share them.\n"
+        "If you didn’t request this email, ignore it."
+    )
+    return await _send_code_email(
+        email,
+        f"Your {APP_NAME} sign-in link and code",
+        body,
+        session=session,
+        idempotency_key=idempotency_key,
+    )

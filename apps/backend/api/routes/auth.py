@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import random
+import secrets
 import time
 from datetime import datetime, timedelta
 from typing import Dict, Any
@@ -34,7 +35,7 @@ from backend.services import (
     auth_delivery_service,
 )
 from backend.api.auth_dependencies import get_current_user
-from backend.services.auth import signin_email_service
+from backend.services.auth import signin_email_service, passwordless
 from backend.services.platform import feature_flag_service
 from backend.api.provider_errors import SafeAppleAuthError
 from backend.models.schemas.auth import AddSigninEmailRequest
@@ -1946,3 +1947,44 @@ async def change_password(
     except Exception:
         logger.exception("Error changing password")
         raise HTTPException(status_code=500, detail="Error changing password. Please try again.")
+
+
+@router.post("/api/auth/passwordless/request")
+@limiter.limit("10/minute")
+async def start_passwordless(
+    request: Request, payload: passwordless.Start, session: AsyncSession = Depends(get_db_session)
+):
+    started = time.monotonic()
+    email = signin_email_service.normalize_link_email(payload.email)
+    reservation = await rate_limiting_service.reserve_code_delivery(
+        request, email, channel="email"
+    )
+    browser_key = secrets.token_urlsafe(32)
+    try:
+        await passwordless.issue(session, email, payload, browser_key)
+    except Exception:
+        await rate_limiting_service.release_code_delivery(reservation)
+        raise
+    return await _delivery_response(started, {"browser_key": browser_key})
+
+
+@router.post("/api/auth/passwordless/verify", response_model=AuthResponse)
+@limiter.limit("15/minute")
+async def verify_passwordless(
+    request: Request, payload: passwordless.Finish, session: AsyncSession = Depends(get_db_session)
+):
+    email = signin_email_service.normalize_link_email(payload.email)
+    await rate_limiting_service.ensure_verification_available(request, email)
+    user, new = await passwordless.consume(session, email, payload)
+    await _maybe_cancel_deletion(session, user)
+    access, refresh = await _issue_tokens(session, user)
+    return AuthResponse(
+        access_token=access,
+        refresh_token=refresh,
+        user_id=user["id"],
+        phone_number=user.get("phone_number"),
+        is_verified=True,
+        auth_provider=user["auth_provider"],
+        profile_complete=await _check_profile_complete(session, user["id"]),
+        is_new_user=new,
+    )

@@ -252,6 +252,15 @@ class TestGetInviteDetails:
 
         result = await placeholder_service.get_invite_details(db_session, ph.invite_token)
         assert result.match_count == 1
+        assert result.scores == []
+        test_session.status = SessionStatus.SUBMITTED
+        await db_session.commit()
+        preview = await placeholder_service.get_invite_details(db_session, ph.invite_token)
+        assert preview.scores == [(21, 15)]
+        match.is_public = False
+        await db_session.commit()
+        hidden = await placeholder_service.get_invite_details(db_session, ph.invite_token)
+        assert hidden.scores == []
 
     @pytest.mark.asyncio
     async def test_league_names(

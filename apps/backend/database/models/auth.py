@@ -1,6 +1,7 @@
 """Auth models."""
 
 from sqlalchemy import (
+    JSON,
     Column,
     Integer,
     String,
@@ -38,6 +39,8 @@ class VerificationCode(Base):
         ForeignKey("users.id", name="fk_verification_codes_email_link_user", ondelete="CASCADE"),
         nullable=True,
     )
+    signin_address = Column(String, nullable=True)
+    signin_state = Column(JSON, nullable=True)
     email_link_address = Column(String, nullable=True)
     age_group = Column(String(20), nullable=True)
     eligibility_country = Column(String(2), nullable=True)
@@ -49,6 +52,7 @@ class VerificationCode(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     __table_args__ = (
+        Index("ix_code_signin_address", "signin_address"),
         Index("idx_verification_codes_phone", "phone_number"),
         Index("idx_verification_codes_email", "email"),
         Index("idx_verification_codes_email_link_user", "email_link_user_id"),

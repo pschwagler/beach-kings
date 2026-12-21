@@ -120,7 +120,7 @@ function Prompt({ suspended, onDismiss }: SigninEmailPromptProps) {
   return (
     <dialog
       ref={dialog}
-      className="auth-modal-overlay signin-email-dialog"
+      className="auth-modal-overlay signin-email-dialog auth-themed"
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       style={authTheme}

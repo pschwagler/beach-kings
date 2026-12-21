@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import api, { setAuthTokens, clearAuthTokens, getStoredTokens, logout as logoutApi, getCurrentUserPlayer, cancelAccountDeletion as cancelDeletionApi } from '../services/api';
+import { clearPending, invitePath, type PendingEmail } from '../services/passwordless';
 import type { User, Player } from '../types';
 
 interface SignupResponse {
@@ -18,6 +19,7 @@ interface VerifyPasswordResetResponse {
 }
 
 interface AuthResponse {
+  is_new_user?: boolean;
   access_token: string;
   refresh_token: string;
   profile_complete?: boolean;
@@ -33,6 +35,7 @@ interface AuthContextValue {
   fetchCurrentUser: () => Promise<void>;
   loginWithGoogle: (credentialResponse: { credential?: string }, eligibilityToken?: string) => Promise<{ profile_complete: boolean }>;
   completeAppleLogin: (authorization: { id_token: string; code: string; state: string }, eligibilityToken?: string, signal?: AbortSignal) => Promise<{ profile_complete: boolean }>;
+  finishEmail: (pending: PendingEmail, proof: string) => Promise<string>;
   loginWithPassword: (phoneNumber: string, password: string) => Promise<void>;
   loginWithSms: (phoneNumber: string, code: string) => Promise<void>;
   signup: (params: { phoneNumber?: string; password: string; firstName: string; lastName: string; email?: string; eligibilityToken: string }) => Promise<SignupResponse>;
@@ -145,6 +148,39 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     [fetchCurrentUser]
   );
 
+  const finishSignup = useCallback(async (data: AuthResponse, path: string) => {
+    if (!data.is_new_user || !invitePath(path) || getStoredTokens().accessToken !== data.access_token) return path;
+    try {
+      const { data: result } = await api.post(`/api/invites/${path.split('/')[2]}/claim`);
+      if (result.success) {
+        await fetchCurrentUser();
+        return '/home?tab=my-games';
+      }
+    } catch {
+      // Leave the original invitation available for conflict handling or retry.
+    }
+    return path;
+  }, [fetchCurrentUser]);
+
+  const finishEmail = useCallback(async (pending: PendingEmail, proof: string) => {
+    if (getStoredTokens().accessToken) throw new Error('Already signed in');
+    const { data } = await api.post('/api/auth/passwordless/verify', {
+      email: pending.email, browser_key: pending.browser_key, proof,
+    });
+    if (getStoredTokens().accessToken) throw new Error('Account changed');
+    await handleAuthSuccess(data);
+    const destination = await finishSignup(data, pending.destination);
+    if (destination !== pending.destination) {
+      // A link often opens in a second tab. Keep the original invite in sync.
+      try {
+        localStorage.setItem('beach_claim_complete', pending.destination);
+        localStorage.removeItem('beach_claim_complete');
+      } catch { /* The confirming tab still navigates to My Games. */ }
+    }
+    clearPending(pending);
+    return destination;
+  }, [handleAuthSuccess, finishSignup]);
+
   const loginWithGoogle = useCallback(
     async (credentialResponse: { credential?: string }, eligibilityToken?: string) => {
       const response = await api.post('/api/auth/google', {
@@ -152,9 +188,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
         eligibility_token: eligibilityToken,
       });
       const profileComplete = await handleAuthSuccess(response.data);
+      const path = window.location.pathname;
+      if (eligibilityToken && invitePath(path)) {
+        const destination = await finishSignup(response.data, path);
+        if (destination !== path) window.location.replace(destination);
+      }
       return { profile_complete: profileComplete };
     },
-    [handleAuthSuccess]
+    [handleAuthSuccess, finishSignup]
   );
 
   const loginWithPassword = useCallback(
@@ -188,8 +229,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     if (signal?.aborted || getStoredTokens().accessToken !== initiatingAccessToken) {
       throw new Error('Your account changed. Please start Apple sign-in again.');
     }
-    return { profile_complete: await handleAuthSuccess(response.data) };
-  }, [handleAuthSuccess]);
+    const profile_complete = await handleAuthSuccess(response.data);
+    const path = window.location.pathname;
+    if (eligibilityToken && invitePath(path)) {
+      const destination = await finishSignup(response.data, path);
+      if (destination !== path) window.location.replace(destination);
+    }
+    return { profile_complete };
+  }, [handleAuthSuccess, finishSignup]);
 
   const signup = useCallback(async ({ phoneNumber, password, firstName, lastName, email, eligibilityToken }: { phoneNumber?: string; password: string; firstName: string; lastName: string; email?: string; eligibilityToken: string }) => {
     const response = await api.post('/api/auth/signup', {
@@ -271,6 +318,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     sessionExpired,
     deletionScheduledAt: user?.deletion_scheduled_at || null,
     fetchCurrentUser,
+    finishEmail,
     loginWithGoogle,
     completeAppleLogin,
     loginWithPassword,
@@ -289,6 +337,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
     isInitializing,
     sessionExpired,
     fetchCurrentUser,
+    finishEmail,
     loginWithGoogle,
     completeAppleLogin,
     loginWithPassword,

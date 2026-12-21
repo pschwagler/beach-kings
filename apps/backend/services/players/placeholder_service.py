@@ -28,6 +28,7 @@ from backend.database.models import (
     LeagueMember,
     Match,
     League,
+    Session,
     SessionParticipant,
     NotificationType,
     TeamTournament,
@@ -560,6 +561,27 @@ async def get_invite_details(
     # Count matches for the placeholder
     match_count = await _count_matches_for_player(session, placeholder.id)
 
+    # Only public scores, oriented to the recipient. Never expose other players.
+    scores = await session.scalars(
+        select(Match)
+        .join(Session, Match.session_id == Session.id)
+        .outerjoin(League, Session.league_id == League.id)
+        .where(
+            Match.is_public.is_(True),
+            Session.status.in_(["SUBMITTED", "EDITED"]),
+            or_(Session.league_id.is_(None), League.is_public.is_(True)),
+            or_(*(getattr(Match, col) == placeholder.id for col in MATCH_PLAYER_FK_COLS)),
+        )
+        .order_by(Match.id.desc())
+        .limit(3)
+    )
+    preview = [
+        (game.team1_score, game.team2_score)
+        if placeholder.id in (game.team1_player1_id, game.team1_player2_id)
+        else (game.team2_score, game.team1_score)
+        for game in scores
+    ]
+
     # Get league names via LeagueMember → League
     league_stmt = (
         select(League.name)
@@ -574,6 +596,7 @@ async def get_invite_details(
         placeholder_name=placeholder.full_name,
         match_count=match_count,
         league_names=league_names,
+        scores=preview,
         status=invite.status,
     )
 

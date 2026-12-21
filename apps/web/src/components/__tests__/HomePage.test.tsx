@@ -169,6 +169,20 @@ describe('HomePage — profile-incomplete modal effect', () => {
     expect(mockOpenModal).not.toHaveBeenCalled();
   });
 
+  it('lets invited players see their games before completing a profile', () => {
+    vi.mocked(useAuth).mockReturnValue(
+      makeAuthValue({ currentUserPlayer: { id: 1, gender: null, level: null, city: null } }) as ReturnType<typeof useAuth>,
+    );
+    mockSearchParams.set('tab', 'my-games');
+    try {
+      renderHomePage();
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(mockOpenModal).not.toHaveBeenCalled();
+    } finally {
+      mockSearchParams.set('tab', 'home');
+    }
+  });
+
   it('calls openModal exactly once for a player with an incomplete profile', () => {
     const incompletePlayer = { id: 1, gender: null, level: 'beginner', city: null };
 

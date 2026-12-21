@@ -10,6 +10,7 @@ import type { AuthMode } from '../../contexts/AuthModalContext';
 import { useFeatureFlags } from '../../hooks/useFeatureFlags';
 import PhoneInput from '../ui/PhoneInput';
 import VerificationCodeInput from './VerificationCodeInput';
+import { requestEmail, clearPending, invitePath, type PendingEmail } from '../../services/passwordless';
 import api from '../../services/api';
 import { validatePassword } from '../../utils/passwordPolicy';
 import { authTheme } from './authTheme';
@@ -52,6 +53,8 @@ interface AuthModalProps {
 
 export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifySuccess }: AuthModalProps) {
   const {
+    finishEmail,
+    isAuthenticated,
     loginWithGoogle,
     completeAppleLogin,
     loginWithPassword,
@@ -69,6 +72,8 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   const [showPassword, setShowPassword] = useState(false);
   const { flags } = useFeatureFlags();
   const phoneEnabled = flags.phone_auth === true;
+  const [byLink, setByLink] = useState(false);
+  const [pending, setPending] = useState<PendingEmail | null>(null);
   const [requestedMode, setActiveMode] = useState<AuthMode>(mode);
   const [credentialKind, setCredentialKind] = useState<'phone' | 'email'>('email');
   const [formData, setFormData] = useState(defaultFormState);
@@ -94,6 +99,8 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
   useEffect(() => {
     if (isOpen) {
+      setByLink(invitePath(window.location.pathname));
+      setPending(null);
       setActiveMode(mode);
       setErrorMessage('');
       setStatusMessage('');
@@ -177,6 +184,8 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
   const handleSwitchMode = (newMode: AuthMode) => {
     setShowPassword(false);
+    setPending(null);
+    setByLink(invitePath(window.location.pathname));
     setActiveMode(newMode);
     setErrorMessage('');
     setStatusMessage('');
@@ -187,10 +196,23 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setEligibilityToken('');
   };
 
+  const passwordless = useEmail && byLink && (activeMode === 'sign-up' || activeMode === 'sign-in');
+  const requestLink = () => requestEmail(identifier, activeMode === 'sign-up' ? eligibilityToken : undefined,
+    activeMode === 'sign-up' ? [formData.firstName.trim(), formData.lastName.trim()].join(' ') : undefined);
+
+  useEffect(() => {
+    if (isOpen && pending && isAuthenticated && !isSubmitting) onClose?.();
+  }, [isOpen, pending, isAuthenticated, isSubmitting, onClose]);
+
   const handleChangeDestination = () => {
     setFormData((previous) => ({ ...previous, code: '' }));
     setErrorMessage('');
     setStatusMessage('');
+    if (pending) {
+      clearPending(pending);
+      setPending(null);
+      return;
+    }
     setActiveMode(activeMode === 'verify' ? 'sign-up' : 'reset-password');
   };
 
@@ -204,7 +226,9 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setErrorMessage('');
     setStatusMessage('');
     try {
-      if (activeMode === 'reset-password-code') {
+      if (pending) {
+        setPending(await requestLink());
+      } else if (activeMode === 'reset-password-code') {
         await resetPassword(identifier);
       } else {
         await sendVerificationCode(identifier);
@@ -241,7 +265,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
         return;
       }
       const passwordValid = validatePassword(formData.password);
-      if (!passwordValid.minLength) {
+      if (!passwordless && !passwordValid.minLength) {
         setErrorMessage('Password must be at least 8 characters long');
         return;
       }
@@ -250,6 +274,20 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setIsSubmitting(true);
 
     try {
+      if (pending) {
+        if (!/^\d{6}$/.test(formData.code)) {
+          setErrorMessage('Enter the six-digit code from your email.');
+          return;
+        }
+        const destination = await finishEmail(pending, formData.code);
+        if (destination !== pending.destination) window.location.replace(destination);
+        handleClose();
+        return;
+      }
+      if (passwordless) {
+        setPending(await requestLink());
+        return;
+      }
       if (activeMode === 'sign-in') {
         await loginWithPassword(identifier, formData.password);
         handleClose();
@@ -345,9 +383,10 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   };
 
   const renderDescription = () => {
+    if (pending) return `${activeMode === 'sign-in' ? 'If you have an account, check' : 'Check'} ${pending.email}. Open the link in this browser or enter the six-digit code below. Use the latest email within 10 minutes.`;
     switch (activeMode) {
       case 'sign-up':
-        return 'Create an account to continue.';
+        return invitePath(window.location.pathname) ? 'Your new account will claim the invited player profile. No download required.' : 'Create an account to continue.';
       case 'sms-login':
         return 'Enter your phone number and the code we send via SMS.';
       case 'verify':
@@ -395,7 +434,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   if (!isOpen) return null;
 
   return (
-    <div className="auth-modal-overlay auth-modal-overlay--branded" style={authTheme}>
+    <div className="auth-modal-overlay auth-modal-overlay--branded auth-themed" style={authTheme}>
       <div className="auth-modal" ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-describedby={descriptionId} tabIndex={-1}>
         <div className="auth-modal__header">
           <div>
@@ -403,7 +442,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
               <source media="(prefers-color-scheme: dark)" srcSet="/brand/lockup-on-dark-640.png" />
               <img src="/brand/lockup-on-light-640.png" alt="Beach League" width="640" height="170" />
             </picture>
-            <h2 id={titleId}>{activeMode === 'sign-in' ? 'Welcome back' : MODE_TITLES[activeMode]}</h2>
+            <h2 id={titleId}>{pending ? 'Check your email' : activeMode === 'sign-in' ? 'Welcome back' : MODE_TITLES[activeMode]}</h2>
           </div>
           <button className="auth-modal__close" onClick={handleClose} aria-label="Close authentication modal">
             <X size={20} />
@@ -412,7 +451,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
         <p id={descriptionId} className="auth-modal__description">{renderDescription()}</p>
 
-        {(activeMode === 'sign-in' || (activeMode === 'sign-up' && eligibilityToken)) && (
+        {!pending && (activeMode === 'sign-in' || (activeMode === 'sign-up' && eligibilityToken)) && (
           <AppleAuthButton hideUnavailable disabled={isSubmitting} onBusyChange={setIsSubmitting} onError={setErrorMessage} onSuccess={async (authorization, signal) => {
             const result = await completeAppleLogin(authorization, eligibilityToken || undefined, signal);
             handleClose();
@@ -420,7 +459,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           }} />
         )}
 
-        {(activeMode === 'sign-in' || (activeMode === 'sign-up' && eligibilityToken)) && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
+        {!pending && (activeMode === 'sign-in' || (activeMode === 'sign-up' && eligibilityToken)) && process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID && (
           <>
             <div className="auth-modal__google-wrapper">
               <GoogleAuthButton
@@ -461,7 +500,13 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           </div>
         )}
 
-        {activeMode === 'sign-up' && !eligibilityToken ? (
+        {pending ? (
+          <form className="auth-modal__form" onSubmit={handleSubmit}>
+            <VerificationCodeInput value={formData.code} onChange={handleCodeChange} onSendCode={handleSendVerification} sendLabel="Resend email" isSubmitting={isSubmitting} />
+            <button type="submit" className="auth-modal__submit" disabled={isSubmitting}>{isSubmitting ? 'Verifying…' : 'Continue with code'}</button>
+            <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={handleChangeDestination}>Change email</button>
+          </form>
+        ) : activeMode === 'sign-up' && !eligibilityToken ? (
           <form className="auth-modal__form" onSubmit={handleEligibility} noValidate>
             <label className="auth-modal__label">
               Country
@@ -507,7 +552,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
                 <span>First Name <span className="required-asterisk">*</span></span>
                 <input
                   type="text"
-                  name="firstName"
+                  name="firstName" autoComplete="given-name"
                   className="auth-modal__input"
                   placeholder="John"
                   value={formData.firstName}
@@ -518,7 +563,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
                 <span>Last Name <span className="required-asterisk">*</span></span>
                 <input
                   type="text"
-                  name="lastName"
+                  name="lastName" autoComplete="family-name"
                   className="auth-modal__input"
                   placeholder="Doe"
                   value={formData.lastName}
@@ -559,7 +604,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             </label>
           )}
 
-          {(activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password-new') && (
+          {!passwordless && (activeMode === 'sign-in' || activeMode === 'sign-up' || activeMode === 'reset-password-new') && (
             <div className="auth-modal__label">
               <div className="auth-modal__password-label">
                 <label htmlFor={passwordId}>Password</label>
@@ -631,8 +676,14 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           )}
 
           <button type="submit" className="auth-modal__submit" disabled={isSubmitting}>
-            {isSubmitting ? 'Please wait...' : MODE_TITLES[activeMode]}
+            {isSubmitting ? 'Please wait...' : passwordless ? 'Email me a sign-in link' : MODE_TITLES[activeMode]}
           </button>
+
+          {useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up') && (
+            <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => { setByLink(!byLink); setErrorMessage(''); }}>
+              {passwordless ? 'Use a password instead' : 'Use an email link or code instead'}
+            </button>
+          )}
 
           {(activeMode === 'verify' || activeMode === 'reset-password-code') && (
             <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={handleChangeDestination}>
@@ -663,7 +714,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
         </form>
         )}
 
-          {activeMode === 'sign-in' && (
+          {!pending && activeMode === 'sign-in' && (
             <div className="auth-modal__footer">
               <span className="auth-modal__footer-text">New to Beach League? </span>
               <button
@@ -676,7 +727,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             </div>
           )}
 
-          {activeMode === 'sign-up' && (
+          {!pending && activeMode === 'sign-up' && (
             <div className="auth-modal__footer">
               <span className="auth-modal__footer-text">Already have an account? </span>
               <button

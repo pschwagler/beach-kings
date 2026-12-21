@@ -180,6 +180,7 @@ const refreshAccessToken = () => {
 
 // Public endpoints that should never trigger token refresh
 const PUBLIC_AUTH_ENDPOINTS = [
+  '/api/auth/passwordless/',
   '/api/auth/login',
   '/api/auth/signup',
   '/api/auth/refresh',

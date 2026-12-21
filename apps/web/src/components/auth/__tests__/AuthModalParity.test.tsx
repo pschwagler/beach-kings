@@ -4,7 +4,7 @@ import { vi } from 'vitest';
 const flags = vi.hoisted(() => ({ phone_auth: false }));
 vi.mock('../../../hooks/useFeatureFlags', () => ({ useFeatureFlags: () => ({ flags }) }));
 const methods = vi.hoisted(() => ({
-  loginWithGoogle: vi.fn(), completeAppleLogin: vi.fn(), loginWithPassword: vi.fn(), loginWithSms: vi.fn(),
+  finishEmail: vi.fn(), loginWithGoogle: vi.fn(), completeAppleLogin: vi.fn(), loginWithPassword: vi.fn(), loginWithSms: vi.fn(),
   signup: vi.fn(), sendVerificationCode: vi.fn(), verifyPhone: vi.fn(), resetPassword: vi.fn(), verifyPasswordReset: vi.fn(), confirmPasswordReset: vi.fn(),
 }));
 vi.mock('../../../contexts/AuthContext', () => ({ useAuth: () => methods }));
@@ -118,4 +118,26 @@ it('names the dialog, dismisses with Escape and restores focus to its opener', (
   unmount();
   expect(opener).toHaveFocus();
   opener.remove();
+});
+
+it('starts an invitation without a password and accepts a fallback code', async () => {
+  window.history.replaceState(null, '', '/invite/demo');
+  try {
+    vi.mocked(api.post).mockResolvedValue({ data: { browser_key: 'browser' } });
+    methods.finishEmail.mockResolvedValue('/invite/demo');
+    render(<AuthModal isOpen />);
+    expect(screen.queryByLabelText('Password', { exact: true })).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'player@example.com' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
+    const input = await screen.findByRole('textbox', { name: /Verification Code/ });
+    expect(input).toHaveAttribute('autocomplete', 'one-time-code');
+    fireEvent.change(input, { target: { value: '123456' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue with code' }));
+    await waitFor(() => expect(methods.finishEmail).toHaveBeenCalledWith(
+      expect.objectContaining({ browser_key: 'browser', destination: '/invite/demo' }), '123456',
+    ));
+  } finally {
+    localStorage.removeItem('beach_email_request');
+    window.history.replaceState(null, '', '/');
+  }
 });
