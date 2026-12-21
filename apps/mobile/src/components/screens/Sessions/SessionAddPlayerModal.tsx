@@ -1,3 +1,5 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useMemo, useState } from 'react';
 import AppText from '@/components/ui/AppText';
 import {
@@ -129,6 +131,7 @@ export default function SessionAddPlayerModal({
       testID="roster-add-player-modal"
     >
       <SafeAreaView className="flex-1 bg-page" edges={['top']}>
+        <OfflineBanner />
         <TopNav
           title="Add Player"
           leftAction={
@@ -174,7 +177,7 @@ export default function SessionAddPlayerModal({
           >
             <ActivityIndicator color={palette.brandTeal} />
           </View>
-        ) : playersQuery.isError ? (
+        ) : shouldShowQueryError(playersQuery) ? (
           <View className="flex-1 items-center justify-center px-8">
             <AppText className="text-center text-[14px] text-muted">
               We couldn't load players. Check your connection and try again.

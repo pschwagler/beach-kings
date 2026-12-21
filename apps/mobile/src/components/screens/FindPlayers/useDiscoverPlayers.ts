@@ -18,6 +18,7 @@
  * combined Find Players screen.
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { hapticMedium } from '@/utils/haptics';
@@ -221,7 +222,7 @@ export function useDiscoverPlayers(
   return {
     players,
     isLoadingPlayers: proximityReady ? playersQuery.isPending : false,
-    playersError: proximityReady ? playersQuery.error : null,
+    playersError: proximityReady && shouldShowQueryError(playersQuery) ? playersQuery.error : null,
     isRefreshingPlayers: false,
     onRefreshPlayers,
     onRetryPlayers,
@@ -236,7 +237,7 @@ export function useDiscoverPlayers(
     onToggleSharedFriends,
     locations,
     locationsPending: locationsQuery.isPending,
-    locationsError: locationsQuery.error,
+    locationsError: shouldShowQueryError(locationsQuery) ? locationsQuery.error : null,
     onRetryLocations: () => { void locationsQuery.refetch({ cancelRefetch: false }); },
     metroFilterId: locationMode === 'metro' ? metroFilterId : null,
     nearMeEnabled: locationMode === 'nearby',

@@ -1,4 +1,5 @@
 /** A quick date/time adjustment keeps the tournament visible underneath. */
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useState } from "react";
 import { Modal, Platform, Pressable, View } from "react-native";
 import DateTimePicker from "@react-native-community/datetimepicker";
@@ -92,6 +93,7 @@ export default function TournamentDateTimeSheet({
             <View className="items-center pb-1 pt-3">
               <View className="h-1 w-10 rounded-full bg-divider" />
             </View>
+            <OfflineBanner />
             <View className="min-h-[52px] flex-row items-center justify-between border-b border-divider px-4">
               <Pressable
                 accessibilityRole="button"

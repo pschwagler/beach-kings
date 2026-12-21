@@ -91,3 +91,20 @@ it('My Games isolates filters/accounts and ignores a late obsolete result withou
   expect(hook.result.current.games).toEqual([]);
   hook.unmount();
 });
+
+it('keeps a loaded empty game history through a failed refresh', async () => {
+  const network = Object.assign(new Error('Network Error'), { isAxiosError: true });
+  mockApi.getMyGames.mockRejectedValueOnce(network);
+  const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const { result } = renderHook(() => useMyGamesScreen(), { wrapper });
+  await waitFor(() => expect(result.current.error).toBe(network));
+
+  mockApi.getMyGames.mockResolvedValueOnce({ games: [] });
+  await act(async () => { await result.current.onRefresh(); });
+  await waitFor(() => expect(result.current.error).toBeNull());
+
+  mockApi.getMyGames.mockRejectedValueOnce(network);
+  await act(async () => { await result.current.onRefresh(); });
+  expect(result.current.games).toEqual([]);
+  expect(result.current.error).toBeNull();
+});

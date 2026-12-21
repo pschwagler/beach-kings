@@ -63,6 +63,21 @@ beforeEach(() => {
 });
 
 describe('useSessionEditScreen', () => {
+  it('retains a changed time across a failed refresh and a newer server snapshot', async () => {
+    const { result } = renderHook(() => useSessionEditScreen(5));
+    await waitFor(() => expect(result.current.startTime).toBe('17:00'));
+    act(() => result.current.setStartTime('19:00'));
+
+    mockGetSessionById.mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true }));
+    await act(async () => { await queryClient.refetchQueries(); });
+    expect(result.current.session?.id).toBe(5);
+    expect(result.current.startTime).toBe('19:00');
+
+    mockGetSessionById.mockResolvedValueOnce({ ...session, start_time: '18:00' });
+    await act(async () => { await queryClient.refetchQueries(); });
+    await waitFor(() => expect(result.current.session?.start_time).toBe('18:00'));
+    expect(result.current.startTime).toBe('19:00');
+  });
   it('pre-fills editable date, time, court ID, and ranked state', async () => {
     const { result } = renderHook(() => useSessionEditScreen(5));
     await waitFor(() => expect(result.current.date).toBe('2026-04-10'));

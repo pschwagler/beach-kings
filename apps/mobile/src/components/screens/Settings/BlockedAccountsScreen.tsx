@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, FlatList, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -51,7 +52,7 @@ export default function BlockedAccountsScreen(): React.ReactNode {
       <TopNav title="Blocked Accounts" showBack />
       {query.isLoading ? (
         <View className="flex-1 items-center justify-center"><ActivityIndicator color={palette.brandTeal} /></View>
-      ) : query.isError ? (
+      ) : shouldShowQueryError(query) ? (
         <View className="flex-1 items-center justify-center px-xl">
           <AppText className="text-default font-bold">Could not load blocked accounts.</AppText>
           <Pressable onPress={() => { void query.refetch(); }} className="min-h-touch justify-center mt-sm">

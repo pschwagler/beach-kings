@@ -1,3 +1,4 @@
+import { hasUsableQueryData } from '@/infrastructure/query/retryPolicy';
 import { useCallback, useMemo } from 'react';
 import { onlineManager, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type {
@@ -96,7 +97,7 @@ export function useDashboard(): UseDashboardResult {
   const friendRequests = useQuery(socialQueries.requests(userId, 'incoming'));
 
   const courts = useQuery(
-    courtQueries.nearby(userId, nearbyCoords, locationId, player.isSuccess),
+    courtQueries.nearby(userId, nearbyCoords, locationId, hasUsableQueryData(player)),
   );
 
   const matches = useQuery({
@@ -106,7 +107,7 @@ export function useDashboard(): UseDashboardResult {
       const result = await api.getPlayerMatchHistory(playerId, { signal });
       return result ?? [];
     },
-    enabled: player.isSuccess && playerId != null,
+    enabled: hasUsableQueryData(player) && playerId != null,
   });
 
   const stats = useQuery(statsQueries.my(userId));

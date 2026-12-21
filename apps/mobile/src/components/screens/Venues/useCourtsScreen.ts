@@ -13,6 +13,7 @@
  * component stays thin.
  */
 
+import { shouldShowReadError } from '@/infrastructure/query/retryPolicy';
 import { useState, useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useResolvedUserLocation } from '@/hooks/useResolvedUserLocation';
@@ -120,7 +121,7 @@ export function useCourtsScreen(): UseCourtsScreenResult {
   return {
     courts,
     isLoading,
-    error,
+    error: shouldShowReadError(data, error) ? error : null,
     isRefreshing: isRefetching,
     activeFilter,
     searchQuery,

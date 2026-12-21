@@ -1,3 +1,4 @@
+import { hasUsableQueryData, shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React from "react";
 import { ActivityIndicator, Keyboard, View } from "react-native";
 import AppText from "@/components/ui/AppText";
@@ -21,7 +22,7 @@ export default function ScoresheetActionBar({
   const palette = usePaletteColors();
   if (vm.confirmed) return null;
   const ready = vm.jobQuery.data?.status === "COMPLETED";
-  const seasonPending = vm.leagueId > 0 && !vm.seasons.isSuccess;
+  const seasonPending = vm.leagueId > 0 && !hasUsableQueryData(vm.seasons);
   const hasCorrection = Boolean(vm.editPrompt?.trim());
   const hint =
     error ??
@@ -97,7 +98,7 @@ export default function ScoresheetActionBar({
           }}
         />
       )}
-      {vm.jobQuery.isError && (
+      {shouldShowQueryError(vm.jobQuery) && (
         <Button
           title="Retry checking progress"
           variant="outline"
@@ -106,14 +107,14 @@ export default function ScoresheetActionBar({
           }}
         />
       )}
-      {vm.uploaded && !vm.processing && !ready && !vm.jobQuery.isError && (
+      {vm.uploaded && !vm.processing && !ready && !shouldShowQueryError(vm.jobQuery) && (
         <Button
           title="Retry this photo"
           variant="secondary"
           onPress={vm.restart}
         />
       )}
-      {vm.uploaded && !vm.processing && !ready && !vm.jobQuery.isError && (
+      {vm.uploaded && !vm.processing && !ready && !shouldShowQueryError(vm.jobQuery) && (
         <Button
           title="Choose another photo"
           variant="outline"

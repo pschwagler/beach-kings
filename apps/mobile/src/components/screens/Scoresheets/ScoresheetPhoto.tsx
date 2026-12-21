@@ -1,3 +1,4 @@
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useState } from "react";
 import { Modal, Pressable, View, useWindowDimensions } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -241,6 +242,7 @@ export default function ScoresheetPhoto({
               showBack
               onBack={() => setFullScreen(false)}
             />
+            <OfflineBanner visible={fullScreen} />
             <PhotoCanvas uri={uri} height={Math.max(180, height - 210)} />
           </SafeAreaView>
         </GestureHandlerRootView>

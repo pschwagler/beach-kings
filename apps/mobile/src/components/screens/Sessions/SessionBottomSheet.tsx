@@ -13,6 +13,7 @@
  * Wireframe ref: session-menu.html
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useRef, useState } from "react";
 import AppText from '@/components/ui/AppText';
 import {
@@ -276,6 +277,7 @@ export default function SessionBottomSheet({
         {/* Handle */}
         <View className="mb-[12px] h-[4px] w-[36px] self-center rounded-full bg-divider" />
 
+        <OfflineBanner visible={visible} />
         {/* Header */}
         <AppText className="text-[15px] font-bold text-default text-center mb-[2px]">
           {sessionLabel}

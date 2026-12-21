@@ -28,6 +28,7 @@ import { courtQueries } from '@/features/courts/queries';
 import { useCreateTournament, useUpdateTournament } from '@/features/tournaments/mutations';
 import { tournamentQueries } from '@/features/tournaments/queries';
 import { poolMatchSummary, serializeTournamentStart, tournamentPhaseTimes } from '@/features/tournaments/presentation';
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { routes } from '@/lib/navigation';
 import { usePaletteColors } from '@/theme/usePaletteColors';
 import TournamentPlayerPicker, { type SelectedTournamentPlayer } from './TournamentPlayerPicker';
@@ -273,10 +274,22 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
     }
   };
 
-  if (editing && (editId <= 0 || source.isError || (source.data && (!source.data.viewer_is_director || source.data.state !== 'READY')))) {
-    return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Edit setup" showBack /><EmptyState title={source.isError ? 'Could not load setup' : 'Setup is unavailable'} description="Only the organizer can change setup before the tournament starts." primaryAction={source.isError ? { label: 'Try again', onPress: () => { void source.refetch(); } } : undefined} /></SafeAreaView>;
+  const setupReadFailed = shouldShowQueryError(source);
+  const setupUnavailable = editId <= 0
+    || (source.data != null && (!source.data.viewer_is_director || source.data.state !== 'READY'));
+  if (editing && (setupReadFailed || setupUnavailable)) {
+    return (
+      <SafeAreaView className="flex-1 bg-page" edges={['top']}>
+        <TopNav title="Edit setup" showBack />
+        <EmptyState
+          title={setupReadFailed ? 'Could not load setup' : 'Setup is unavailable'}
+          description="Only the organizer can change setup before the tournament starts."
+          primaryAction={setupReadFailed ? { label: 'Try again', onPress: () => { void source.refetch(); } } : undefined}
+        />
+      </SafeAreaView>
+    );
   }
-  if (editing && loadedId !== editId) {
+  if (editing && (source.data == null || loadedId !== editId)) {
     return <SafeAreaView className="flex-1 bg-page" edges={['top']}><TopNav title="Edit setup" showBack /><ActivityIndicator color={palette.brandTeal} className="mt-8" /></SafeAreaView>;
   }
 
@@ -312,7 +325,7 @@ export default function TeamTournamentCreateScreen(): React.ReactNode {
           <TournamentTeamsFields teams={teams} onAdd={() => { setNewTeamIndex(teams.length); setTeams((current) => [...current, [null, null]]); setActiveSlot({ team: teams.length, player: 0 }); }} onRemove={(index) => setTeams((current) => current.filter((_, at) => at !== index))} onPick={(team, player) => setActiveSlot({ team, player })} />
           <TournamentSettings formats={stageFormats} onChangeFormats={setStageFormats} teamCount={teams.length} teamReffing={teamReffing} onChangeTeamReffing={setTeamReffing} />
           <SectionTitle title="The plan" />
-          {teams.length < 4 ? <AppText className="text-[13px] text-muted">Add at least four teams to preview the schedule and finish time.</AppText> : preview.isLoading ? <ActivityIndicator testID="tournament-preview-loading" color={palette.brandTeal} /> : preview.isError ? <Pressable accessibilityRole="button" onPress={() => { void preview.refetch(); }} className="min-h-[44px] justify-center"><AppText className="text-[13px] text-danger">Could not estimate the schedule. Tap to retry.</AppText></Pressable> : preview.data && <>
+          {teams.length < 4 ? <AppText className="text-[13px] text-muted">Add at least four teams to preview the schedule and finish time.</AppText> : preview.isLoading ? <ActivityIndicator testID="tournament-preview-loading" color={palette.brandTeal} /> : shouldShowQueryError(preview) ? <Pressable accessibilityRole="button" onPress={() => { void preview.refetch(); }} className="min-h-[44px] justify-center"><AppText className="text-[13px] text-danger">Could not estimate the schedule. Tap to retry.</AppText></Pressable> : preview.data && <>
             <AppText className="text-[15px] font-semibold text-default">{teams.length <= 5 ? `1 pool of ${teams.length} · top two play the final` : `2 pools of ${Math.ceil(teams.length / 2)}${teams.length % 2 ? ` and ${Math.floor(teams.length / 2)}` : ''} · semifinals and final`}</AppText>
             <AppText className="mt-2 text-[13px] text-muted">{poolMatchSummary(teams.length)}</AppText>
             <AppText className="mt-2 text-[13px] text-muted">Times include warmup{teamReffing ? ' and team referee assignments' : ''}.</AppText>

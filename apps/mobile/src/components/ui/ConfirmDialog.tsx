@@ -5,6 +5,7 @@
  * Backdrop tap and hardware-back both invoke `onCancel`.
  */
 
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { ActivityIndicator, Modal as RNModal, View, Pressable } from 'react-native';
 import AppText from './AppText';
@@ -110,6 +111,7 @@ export default function ConfirmDialog({
               {title}
             </AppText>
           </View>
+          <OfflineBanner visible={visible} />
           <AppText className="text-[14px] text-muted text-center leading-[1.45] mt-2">
             {message}
           </AppText>

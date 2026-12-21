@@ -1,4 +1,5 @@
 /** Fixtures open as match details; final entry and live scorekeeping are explicit actions. */
+import OfflineBanner from '@/components/ui/OfflineBanner';
 import React, { useState } from 'react';
 import { Keyboard, Modal, Pressable, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -54,6 +55,7 @@ function MatchContent({ event, fixture, onClose, userId, gameNumber, onSelectGam
   const scorer = 'scorer_name' in game ? game.scorer_name : null;
 
   return <SafeAreaView className="flex-1 bg-page" edges={['top']} testID="tournament-score-sheet">
+    <OfflineBanner />
     <TopNav title="Match details" leftAction={<Pressable testID="tournament-score-close" accessibilityRole="button"
       accessibilityLabel="Close match" onPress={onClose} className="min-h-[44px] min-w-[44px] justify-center">
       <AppText className="text-[14px] font-semibold text-inverse">Close</AppText>

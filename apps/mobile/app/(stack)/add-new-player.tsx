@@ -7,10 +7,11 @@
  */
 
 import React from 'react';
-import { Stack } from 'expo-router';
+import { Stack, useIsFocused } from 'expo-router';
 import { AddNewPlayerScreen } from '@/components/screens/Games';
 
 export default function AddNewPlayerRoute(): React.ReactNode {
+  const focused = useIsFocused();
   return (
     <>
       <Stack.Screen
@@ -23,7 +24,7 @@ export default function AddNewPlayerRoute(): React.ReactNode {
           animation: 'slide_from_bottom',
         }}
       />
-      <AddNewPlayerScreen />
+      <AddNewPlayerScreen offlineBannerVisible={focused} />
     </>
   );
 }

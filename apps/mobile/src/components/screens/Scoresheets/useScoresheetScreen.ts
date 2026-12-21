@@ -1,3 +1,4 @@
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useMemo, useRef, useState } from "react";
 import type * as ImagePicker from "expo-image-picker";
 import { useQuery } from "@tanstack/react-query";
@@ -77,7 +78,7 @@ export function useScoresheetScreen(initialLeagueId: number | null) {
     mutations.confirm.isPending;
   const processing =
     job != null &&
-    !jobQuery.isError &&
+    !shouldShowQueryError(jobQuery) &&
     jobQuery.data?.status !== "COMPLETED" &&
     jobQuery.data?.status !== "FAILED";
   const result = jobQuery.data?.result;

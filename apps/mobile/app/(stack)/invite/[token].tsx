@@ -6,6 +6,7 @@
  *                                → error (404 / already claimed)
  */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
@@ -94,7 +95,7 @@ function InviteClaim({ token }: { token: string }): React.ReactNode {
   const palette = usePaletteColors();
 
   const details = useQuery(playerInviteDetails(token));
-  const invite = details.data;
+  const invite = shouldShowQueryError(details) ? undefined : details.data;
   const { mutateAsync: claim, isPending: isClaiming, isSuccess: claimed } = useClaimPlayerInvite();
   const [claimError, setClaimError] = useState('');
   const detailStatus = (details.error as { response?: { status: number } } | null)?.response?.status;

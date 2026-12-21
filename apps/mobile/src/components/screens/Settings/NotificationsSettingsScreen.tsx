@@ -1,3 +1,4 @@
+import { shouldShowReadError } from '@/infrastructure/query/retryPolicy';
 import { useFeatureFlag } from '@/features/feature-flags/queries';
 /**
  * NotificationsSettingsScreen — push notification toggles.
@@ -197,7 +198,7 @@ export default function NotificationsSettingsScreen(): React.ReactNode {
     );
   }
 
-  if (error != null) {
+  if (shouldShowReadError(prefs ?? undefined, error)) {
     return (
       <SafeAreaView testID="notifications-settings-screen" className="flex-1 bg-page" edges={['top']}>
         <TopNav title="Notifications" showBack />

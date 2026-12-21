@@ -1,11 +1,12 @@
 /** Data and submission state for creating a session. */
 
+import { hasUsableQueryData, shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { LeagueDetail, Location, Season } from '@beach-kings/shared';
+import type { Location, Season } from '@beach-kings/shared';
 
-import useApi from '@/hooks/useApi';
+import { leagueQueries } from '@/features/leagues';
 import { api } from '@/lib/api';
 import { routes } from '@/lib/navigation';
 import { hapticMedium } from '@/utils/haptics';
@@ -65,6 +66,7 @@ export function useSessionCreateScreen(
   const homeCourtsQuery = useQuery(
     playerQueries.homeCourts(userId, playerId, playerId > 0),
   );
+  const homeCourtsReady = hasUsableQueryData(homeCourtsQuery);
   const orderedHomeCourts = useMemo(
     () => [...(homeCourtsQuery.data ?? [])].sort((a, b) => a.position - b.position),
     [homeCourtsQuery.data],
@@ -72,7 +74,7 @@ export function useSessionCreateScreen(
   const placeholderQuery = useQuery(courtQueries.placeholder(
     userId,
     player?.location_id ?? null,
-    homeCourtsQuery.isSuccess && orderedHomeCourts.length === 0,
+    homeCourtsReady && orderedHomeCourts.length === 0,
   ));
   const { updateProfile } = usePlayerProfileMutations();
   const leagueId = params.leagueId ?? null;
@@ -85,16 +87,8 @@ export function useSessionCreateScreen(
   );
   const createdSessionIdRef = useRef<number | null>(null);
   const today = formatLocalCalendarDate();
-  const { data: league } = useApi<LeagueDetail>(
-    () => api.getLeague(Number(leagueId)),
-    [leagueId],
-    { enabled: leagueId != null },
-  );
-  const { data: leagueSeasons } = useApi<Season[]>(
-    () => api.getLeagueSeasons(Number(leagueId)),
-    [leagueId],
-    { enabled: leagueId != null },
-  );
+  const { data: league } = useQuery(leagueQueries.detail(userId, leagueId ?? 0));
+  const { data: leagueSeasons } = useQuery(leagueQueries.seasons(userId, leagueId ?? 0));
 
   const [date, setDate] = useState(today);
   const [startTime, setStartTime] = useState('');
@@ -112,15 +106,15 @@ export function useSessionCreateScreen(
   const isRankedLocked = selectedSeasonId != null;
   const needsMetro =
     player != null &&
-    homeCourtsQuery.isSuccess &&
+    homeCourtsReady &&
     orderedHomeCourts.length === 0 &&
     !player.location_id;
-  const courtSuggestionError = homeCourtsQuery.isError
+  const courtSuggestionError = shouldShowQueryError(homeCourtsQuery)
     ? 'Your home-court suggestion could not be loaded.'
-    : homeCourtsQuery.isSuccess &&
+    : homeCourtsReady &&
         orderedHomeCourts.length === 0 &&
         player?.location_id &&
-        placeholderQuery.isError
+        shouldShowQueryError(placeholderQuery)
       ? 'Your metro’s private-court suggestion could not be loaded.'
       : null;
 
@@ -139,14 +133,14 @@ export function useSessionCreateScreen(
       setCourtName(firstHomeCourt.name?.trim() || 'Unnamed court');
       return;
     }
-    if (homeCourtsQuery.isSuccess && placeholderQuery.data != null) {
+    if (homeCourtsReady && placeholderQuery.data != null) {
       const id = Number(placeholderQuery.data.id);
       if (Number.isInteger(id) && id > 0) {
         setCourtId(id);
         setCourtName(placeholderQuery.data.name);
       }
     }
-  }, [homeCourtsQuery.isSuccess, orderedHomeCourts, placeholderQuery.data]);
+  }, [homeCourtsReady, orderedHomeCourts, placeholderQuery.data]);
 
   // TODO: derive ranked status from the selected season or league policy.
   useEffect(() => {

@@ -1,5 +1,6 @@
 /** My fixed-team tournaments; the first release has no public registration. */
 
+import { shouldShowQueryError } from '@/infrastructure/query/retryPolicy';
 import React from 'react';
 import { useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
@@ -67,7 +68,7 @@ export default function TeamTournamentListScreen(): React.ReactNode {
         <View className="flex-1 px-4 pt-5 gap-3" testID="tournament-list-loading">
           {[0, 1, 2].map((item) => <View key={item} className="h-[82px] rounded-xl bg-elevated" />)}
         </View>
-      ) : query.isError ? (
+      ) : shouldShowQueryError(query) ? (
         <EmptyState
           title="Could not load tournaments"
           description="Check your connection and try again."
