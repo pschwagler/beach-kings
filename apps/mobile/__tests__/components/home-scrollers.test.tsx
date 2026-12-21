@@ -3,6 +3,7 @@
  */
 import React from 'react';
 import { render, fireEvent } from '@testing-library/react-native';
+import { Animated } from 'react-native';
 
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
@@ -127,6 +128,33 @@ describe('RecentGamesScroll', () => {
     expect(getByTestId('recent-games-row').props.horizontal).toBe(true);
     expect(getAllByRole('link')).toHaveLength(8);
     expect(getAllByRole('header')).toHaveLength(1);
+  });
+
+  it('starts with a fresh scroll position after leaving the stacked layout', () => {
+    const animatedEvent = jest.spyOn(Animated, 'event');
+    const games = [{ id: 1, session_id: 11, date: '2026-04-01' }, { id: 2, session_id: 12, date: '2026-04-01' }];
+    const scrollOffset = () => {
+      const mapping = animatedEvent.mock.calls.at(-1)?.[0][0] as
+        { nativeEvent: { contentOffset: { x: Animated.Value } } } | null | undefined;
+      return mapping?.nativeEvent.contentOffset.x;
+    };
+    try {
+      const { queryByTestId, rerender } = render(<RecentGamesScroll matches={games} />);
+      const firstOffset = scrollOffset();
+
+      useWindowDimensionsSpy.mockReturnValue({ ...defaultDimensions, fontScale: 2 });
+      rerender(<RecentGamesScroll matches={games} />);
+      expect(queryByTestId('recent-games-row')).toBeNull();
+
+      useWindowDimensionsSpy.mockReturnValue(defaultDimensions);
+      rerender(<RecentGamesScroll matches={games} />);
+      const nextOffset = scrollOffset();
+      expect(firstOffset).toBeDefined();
+      expect(nextOffset).toBeDefined();
+      expect(nextOffset).not.toBe(firstOffset);
+    } finally {
+      animatedEvent.mockRestore();
+    }
   });
 
   it('groups interleaved games by calendar day and keeps undated games at the end', () => {

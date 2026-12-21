@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { Animated, Pressable, View, useWindowDimensions } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import { useRouter } from 'expo-router';
@@ -76,7 +76,7 @@ function GroupHeading({ date, dateLabel, leagueLabel, groupWidth, offset, scroll
   readonly leagueLabel: string;
   readonly groupWidth?: number;
   readonly offset: number;
-  readonly scrollX: Animated.Value;
+  readonly scrollX?: Animated.Value;
 }): React.ReactNode {
   const [dateWidth, setDateWidth] = useState(0);
   const contentWidth = groupWidth == null ? 0 : groupWidth - 2 * GROUP_INSET;
@@ -91,7 +91,7 @@ function GroupHeading({ date, dateLabel, leagueLabel, groupWidth, offset, scroll
       className="self-start pb-xxs pt-xxs"
       style={{
         maxWidth: groupWidth == null ? '100%' : Math.min(contentWidth, 210),
-        transform: travel > 0 ? [{
+        transform: travel > 0 && scrollX ? [{
           translateX: scrollX.interpolate({
             inputRange: [offset, offset + travel],
             outputRange: [0, travel],
@@ -231,30 +231,13 @@ function GameCard({ match, dateLabel, stacked }: {
   );
 }
 
-export default function RecentGamesScroll({
-  matches,
-  maxItems = 8,
-}: RecentGamesScrollProps): React.ReactNode {
-  const { width, fontScale } = useWindowDimensions();
-  const [scrollX] = useState(() => new Animated.Value(0));
-  const stacked = fontScale >= 1.6 || width - 2 * spacing.lg < 300;
-  const visible = matches.slice(0, stacked ? Math.min(maxItems, 2) : maxItems);
-  const hasRail = !stacked && visible.length > 0;
-
-  useEffect(() => {
-    if (!hasRail) scrollX.setValue(0);
-  }, [hasRail, scrollX]);
-
-  if (visible.length === 0) {
-    return (
-      <View className="bg-surface rounded-card p-md items-center">
-        <AppText className="text-footnote text-tertiary">No games yet</AppText>
-      </View>
-    );
-  }
-
+function GameGroups({ matches, scrollX }: {
+  readonly matches: readonly MatchRecord[];
+  readonly scrollX?: Animated.Value;
+}): React.ReactNode {
+  const stacked = scrollX == null;
   let nextOffset = 0;
-  const groups = groupGameDays(visible).flatMap(([key, { date, matches: dayMatches }]) => {
+  return groupGameDays(matches).flatMap(([key, { date, matches: dayMatches }]) => {
     const dateLabel = date == null ? null : dateLabelFormat.format(date);
     return groupByLeague(dayMatches).map((group) => {
       const namedMatch = group.matches.find(match => match.league_name?.trim());
@@ -291,11 +274,10 @@ export default function RecentGamesScroll({
       );
     });
   });
+}
 
-  if (stacked) {
-    return <View className="gap-sm">{groups}</View>;
-  }
-
+function RecentGamesRail({ matches }: { readonly matches: readonly MatchRecord[] }): React.ReactNode {
+  const [scrollX] = useState(() => new Animated.Value(0));
   return (
     <Animated.ScrollView
       testID="recent-games-row"
@@ -306,7 +288,30 @@ export default function RecentGamesScroll({
       onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
       scrollEventThrottle={16}
     >
-      {groups}
+      <GameGroups matches={matches} scrollX={scrollX} />
     </Animated.ScrollView>
   );
+}
+
+export default function RecentGamesScroll({
+  matches,
+  maxItems = 8,
+}: RecentGamesScrollProps): React.ReactNode {
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = fontScale >= 1.6 || width - 2 * spacing.lg < 300;
+  const visible = matches.slice(0, stacked ? Math.min(maxItems, 2) : maxItems);
+
+  if (visible.length === 0) {
+    return (
+      <View className="bg-surface rounded-card p-md items-center">
+        <AppText className="text-footnote text-tertiary">No games yet</AppText>
+      </View>
+    );
+  }
+
+  if (stacked) {
+    return <View className="gap-sm"><GameGroups matches={visible} /></View>;
+  }
+
+  return <RecentGamesRail matches={visible} />;
 }
