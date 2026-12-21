@@ -1,5 +1,6 @@
 """Email service using Resend for transactional notifications."""
 
+from html import escape
 import os
 import logging
 from typing import Optional
@@ -62,8 +63,9 @@ async def send_email_request(
     body: str,
     *,
     idempotency_key: str | None = None,
+    html: str | None = None,
 ) -> httpx.Response:
-    """Submit a plain-text transactional email to Resend."""
+    """Submit a transactional email to Resend."""
     api_key = os.getenv("RESEND_API_KEY") or RESEND_API_KEY
     from_email = os.getenv("RESEND_FROM_EMAIL") or RESEND_FROM_EMAIL
     if not api_key:
@@ -83,6 +85,7 @@ async def send_email_request(
                 "to": [to_email],
                 "subject": subject,
                 "text": body,
+                **({"html": html} if html else {}),
             },
         )
 
@@ -207,9 +210,10 @@ async def _send_code_email(
     body: str,
     session: Optional[AsyncSession] = None,
     idempotency_key: str | None = None,
+    html: str | None = None,
 ) -> bool:
     """
-    Generic helper to send a plain-text email via Resend.
+    Generic helper to send a verification email via Resend.
 
     Local environments can stub delivery. Production requires an enabled provider.
     """
@@ -223,7 +227,11 @@ async def _send_code_email(
 
     try:
         response = await send_email_request(
-            to_email, subject, body, idempotency_key=idempotency_key
+            to_email,
+            subject,
+            body,
+            idempotency_key=idempotency_key,
+            **({"html": html} if html else {}),
         )
 
         if 200 <= response.status_code < 300:
@@ -320,6 +328,48 @@ async def send_signin_link_email(
         email,
         f"Your {APP_NAME} sign-in link and code",
         body,
+        session=session,
+        idempotency_key=idempotency_key,
+    )
+
+
+async def send_signup_link_email(
+    email: str, client: str, link: str, code: str, *, session: AsyncSession, idempotency_key: str
+) -> bool:
+    """Verify a pending password signup without placing the client binding in mail."""
+    from backend.utils.frontend_url import get_frontend_base_url
+
+    url = f"{get_frontend_base_url()}/email-confirm#{client}.{link}"
+    where = (
+        "on the device where you started"
+        if client == "app"
+        else "in the browser where you started"
+    )
+    body = (
+        f"Welcome to {APP_NAME}!\n\n"
+        f"To finish creating your account, open this link {where}:\n{url}\n\n"
+        f"Or enter this code on the signup screen:\n{code}\n\n"
+        "Use either option once within 10 minutes. Only the newest email works.\n"
+        "Next time, sign in with your email and password.\n\n"
+        "If you didn’t start this signup, ignore this email. Never share your link or code."
+    )
+    html = f"""
+    <div style="max-width:460px;margin:auto;padding:24px;font:16px/1.5 Arial,sans-serif;color:#143243">
+      <strong style="color:#07675e">{escape(APP_NAME)}</strong>
+      <h1 style="font-size:24px">Verify your email</h1>
+      <p>Finish creating your account {where}.</p>
+      <a href="{escape(url)}" style="display:inline-block;background:#07675e;color:white;padding:14px 24px;border-radius:10px;font-weight:bold;text-decoration:none">Verify my email</a>
+      <p>Or enter this code where you started signup</p>
+      <strong style="font-size:26px;letter-spacing:5px">{escape(code)}</strong>
+      <p>Use either option once within 10 minutes. Only the newest email works.</p>
+      <p>Next time, sign in with your email and password.</p>
+      <p style="font-size:14px">If you didn’t start this signup, ignore this email. Never share your link or code.</p>
+    </div>"""
+    return await _send_code_email(
+        email,
+        f"Verify your email for {APP_NAME}",
+        body,
+        html=html,
         session=session,
         idempotency_key=idempotency_key,
     )

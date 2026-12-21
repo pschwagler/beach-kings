@@ -568,6 +568,7 @@ async def create_verification_code(
     delivery_channel: Optional[str] = None,
     delivery_purpose: Optional[str] = None,
     email_link_user_id: int | None = None,
+    signup_binding: dict[str, str] | None = None,
 ) -> bool:
     """
     Create a verification code record with optional signup data.
@@ -625,7 +626,14 @@ async def create_verification_code(
             if key in verification_code_columns
         }
 
+        if signup_binding and not (
+            normalized_email and password_hash and delivery_purpose == "signup"
+        ):
+            raise ValueError("Signup links require a pending password signup")
         new_code = VerificationCode(
+            signin_state={**signup_binding, "link": secrets.token_urlsafe(32)}
+            if signup_binding
+            else None,
             phone_number=phone_number,
             code=code,
             expires_at=expires_at_str,
@@ -690,6 +698,11 @@ async def get_pending_verification_data(
     if not pending:
         return None
     return {
+        "signup_binding": (
+            {key: pending.signin_state[key] for key in ("client", "browser")}
+            if pending.signin_state and pending.password_hash
+            else None
+        ),
         "password_hash": pending.password_hash,
         "name": pending.name,
         "email": pending.email,
@@ -752,7 +765,7 @@ async def verify_and_mark_code_used(
 
 
 async def verify_and_mark_email_code_used(
-    session: AsyncSession, email: str, code: str
+    session: AsyncSession, email: str, code: str, *, browser_key: str | None = None
 ) -> Optional[Dict]:
     """
     Atomically verify an email-based code and mark it as used.
@@ -769,12 +782,21 @@ async def verify_and_mark_email_code_used(
     if not normalized:
         return None
 
+    # Link and code compete for the same row. A link alone (including a
+    # mailbox scanner's GET) cannot activate a password chosen by someone else.
+    credential = VerificationCode.code == code
+    if browser_key:
+        credential = and_(
+            VerificationCode.password_hash.is_not(None),
+            VerificationCode.signin_state["browser"].as_string() == browser_key,
+            VerificationCode.signin_state["link"].as_string() == code,
+        )
     result = await session.execute(
         update(VerificationCode)
         .where(
             VerificationCode.email == normalized,
             VerificationCode.phone_number.is_(None),
-            VerificationCode.code == code,
+            credential,
             VerificationCode.used.is_(False),
             VerificationCode.expires_at > utcnow().isoformat(),
         )

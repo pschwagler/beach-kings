@@ -110,6 +110,17 @@ async def process_job(session: AsyncSession, job: AuthDeliveryJob) -> str:
                 _finish(job, "canceled", "phone_auth_disabled")
                 return "canceled"
             sent = await auth_service.send_sms_verification(session, code.phone_number, code.code)
+        elif (
+            job.channel == "email" and job.purpose == "signup" and code.email and code.signin_state
+        ):
+            sent = await email_service.send_signup_link_email(
+                code.email,
+                code.signin_state["client"],
+                code.signin_state["link"],
+                code.code,
+                session=session,
+                idempotency_key=job.idempotency_key,
+            )
         elif job.channel == "email" and code.signin_address and code.signin_state:
             sent = await email_service.send_signin_link_email(
                 code.signin_address,

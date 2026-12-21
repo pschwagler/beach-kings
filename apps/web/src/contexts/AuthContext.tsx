@@ -7,6 +7,7 @@ import { clearPending, invitePath, type PendingEmail } from '../services/passwor
 import type { User, Player } from '../types';
 
 interface SignupResponse {
+  browser_key?: string;
   phone_number?: string;
   email?: string;
   message?: string;
@@ -164,9 +165,14 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const finishEmail = useCallback(async (pending: PendingEmail, proof: string) => {
     if (getStoredTokens().accessToken) throw new Error('Already signed in');
-    const { data } = await api.post('/api/auth/passwordless/verify', {
-      email: pending.email, browser_key: pending.browser_key, proof,
-    });
+    const { data } = pending.signup
+      ? await api.post('/api/auth/verify-email', {
+          email: pending.email, code: proof,
+          ...(proof.length === 43 ? { browser_key: pending.browser_key } : {}),
+        })
+      : await api.post('/api/auth/passwordless/verify', {
+          email: pending.email, browser_key: pending.browser_key, proof,
+        });
     if (getStoredTokens().accessToken) throw new Error('Account changed');
     await handleAuthSuccess(data);
     const destination = await finishSignup(data, pending.destination);
@@ -240,6 +246,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const signup = useCallback(async ({ phoneNumber, password, firstName, lastName, email, eligibilityToken }: { phoneNumber?: string; password: string; firstName: string; lastName: string; email?: string; eligibilityToken: string }) => {
     const response = await api.post('/api/auth/signup', {
+      ...(!phoneNumber && email ? { verification_link: 'web' } : {}),
       phone_number: normalizePhone(phoneNumber),
       password,
       first_name: firstName.trim(),

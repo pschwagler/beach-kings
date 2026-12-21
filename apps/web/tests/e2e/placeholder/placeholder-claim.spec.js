@@ -27,46 +27,58 @@ import { InvitePage } from '../pages/InvitePage.js';
  */
 
 test.describe('Placeholder Claim', () => {
-  test('a new player can sign up on their phone, reopen the link, and claim their game', async ({
-    page, leagueWithPlaceholder,
-  }) => {
-    await page.setViewportSize({ width: 375, height: 667 });
-    const { inviteToken, placeholderName, matchId } = leagueWithPlaceholder;
-    const invite = new InvitePage(page);
-    const auth = new AuthPage(page);
-    const email = `invite-${generateTestPhoneNumber().slice(1)}@example.com`;
-    try {
-      await invite.goto(inviteToken);
-      await expect(page.locator('.invite-page__description')).toContainText(placeholderName);
-      await expect(page.getByRole('link', { name: 'Open in Beach League' })).toHaveAttribute('href', `beach-league://invite/${inviteToken}`);
-      await invite.clickSignUp();
-      await auth.waitForModal();
-      await auth.completeAdultEligibility();
-      await auth.fillEmail(email);
-      await page.getByRole('button', { name: 'Use a password instead' }).click();
-      await auth.fillPassword('Test1234');
-      await auth.fillFullName('Invite Recipient');
-      await auth.submit();
-      await expect(page.locator('input[name="code"]')).toBeVisible();
-      await auth.fillVerificationCode(await getVerificationCode(email));
-      await auth.submit();
-      await expect(page.getByRole('button', { name: 'Claim My Matches' })).toBeVisible();
-      const context = page.context();
-      await page.close();
-      const reopened = await context.newPage();
-      await reopened.setViewportSize({ width: 375, height: 667 });
-      const returningInvite = new InvitePage(reopened);
-      await returningInvite.goto(inviteToken);
-      await reopened.getByRole('button', { name: 'Claim My Matches' }).click();
-      await expect(reopened).toHaveURL(/tab=my-games/);
-      await expect(reopened.locator('.dashboard-match-league').first()).toBeVisible();
-      expect(await getMatchIsRanked(matchId)).toBe(true);
-      await returningInvite.goto(inviteToken);
-      await expect(reopened.getByRole('heading', { name: 'Already Claimed' })).toBeVisible();
-    } finally {
-      await cleanupTestData(email);
-    }
-  });
+  for (const method of ['link', 'code']) {
+    test(`a new player can verify by ${method} on their phone and claim their game`, async ({
+      page, leagueWithPlaceholder,
+    }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      const { inviteToken, placeholderName, matchId } = leagueWithPlaceholder;
+      const invite = new InvitePage(page);
+      const auth = new AuthPage(page);
+      const email = `invite-${generateTestPhoneNumber().slice(1)}@example.com`;
+      try {
+        await invite.goto(inviteToken);
+        await expect(page.locator('.invite-page__description').first()).toContainText(placeholderName);
+        await expect(page.getByRole('link', { name: 'Open in Beach League' })).toHaveAttribute('href', `beach-league://invite/${inviteToken}`);
+        await invite.clickSignUp();
+        await auth.waitForModal();
+        await auth.completeAdultEligibility();
+        await auth.fillEmail(email);
+        await auth.fillPassword('Test1234');
+        await auth.fillFullName('Invite Recipient');
+        await auth.submit();
+        await expect(page.locator('input[name="code"]')).toBeVisible();
+        if (method === 'link') {
+          const { rows } = await executeQuery(
+            'SELECT signin_state FROM verification_codes WHERE email = $1 AND NOT used',
+            [email],
+          );
+          const confirmation = await page.context().newPage();
+          await confirmation.goto(new URL('/email-confirm#web.' + rows[0].signin_state.link, page.url()).href);
+          await confirmation.getByRole('button', { name: 'Verify my email' }).click();
+          await expect(confirmation).toHaveURL(/tab=my-games/);
+          await confirmation.close();
+        } else {
+          await auth.fillVerificationCode(await getVerificationCode(email));
+          await auth.submit();
+        }
+        await expect(page).toHaveURL(/tab=my-games/);
+        const context = page.context();
+        await page.close();
+        const reopened = await context.newPage();
+        await reopened.setViewportSize({ width: 375, height: 667 });
+        const returningInvite = new InvitePage(reopened);
+        await reopened.goto('/home?tab=my-games');
+        await expect(reopened).toHaveURL(/tab=my-games/);
+        await expect(reopened.locator('.dashboard-match-league').first()).toBeVisible();
+        expect(await getMatchIsRanked(matchId)).toBe(true);
+        await returningInvite.goto(inviteToken);
+        await expect(reopened.getByRole('heading', { name: 'Already Claimed' })).toBeVisible();
+      } finally {
+        await cleanupTestData(email);
+      }
+    });
+  }
 
   test('E — claim via landing page (logged-in)', async ({
     page,
@@ -329,6 +341,7 @@ for (const method of ['link', 'code']) {
       await auth.completeAdultEligibility();
       await auth.fillEmail(email);
       await auth.fillFullName('Invite Recipient');
+      await page.getByRole('button', { name: 'Sign up without a password' }).click();
       await expect(page.locator('input[name="password"]')).toHaveCount(0);
       await page.getByRole('button', { name: 'Email me a sign-in link' }).click();
       const input = page.locator('input[name="code"]');

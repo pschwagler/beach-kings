@@ -46,8 +46,9 @@ export function createAuthMethods(api: AxiosInstance) {
       last_name?: string;
       full_name?: string;
       eligibility_token?: string;
-    }): Promise<AuthResponse> {
-      const response = await api.post<AuthResponse>('/api/auth/signup', data);
+      verification_link?: 'app' | 'web';
+    }) {
+      const response = await api.post<{ status: string; message: string; browser_key?: string }>('/api/auth/signup', data);
       return response.data;
     },
 
@@ -162,8 +163,9 @@ export function createAuthMethods(api: AxiosInstance) {
     /**
      * Verify email with the 6-digit OTP code.
      */
-    async verifyEmail(email: string, code: string) {
+    async verifyEmail(email: string, code: string, browserKey?: string) {
       const response = await api.post('/api/auth/verify-email', {
+        ...(browserKey ? { browser_key: browserKey } : {}),
         email,
         code,
       });

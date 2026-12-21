@@ -10,7 +10,7 @@ import type { AuthMode } from '../../contexts/AuthModalContext';
 import { useFeatureFlags } from '../../hooks/useFeatureFlags';
 import PhoneInput from '../ui/PhoneInput';
 import VerificationCodeInput from './VerificationCodeInput';
-import { requestEmail, clearPending, invitePath, type PendingEmail } from '../../services/passwordless';
+import { requestEmail, savePending, clearPending, invitePath, type PendingEmail } from '../../services/passwordless';
 import api from '../../services/api';
 import { validatePassword } from '../../utils/passwordPolicy';
 import { authTheme } from './authTheme';
@@ -99,7 +99,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
   useEffect(() => {
     if (isOpen) {
-      setByLink(invitePath(window.location.pathname));
+      setByLink(false);
       setPending(null);
       setActiveMode(mode);
       setErrorMessage('');
@@ -184,8 +184,9 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
   const handleSwitchMode = (newMode: AuthMode) => {
     setShowPassword(false);
+    if (pending) clearPending(pending);
     setPending(null);
-    setByLink(invitePath(window.location.pathname));
+    setByLink(false);
     setActiveMode(newMode);
     setErrorMessage('');
     setStatusMessage('');
@@ -226,7 +227,10 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     setErrorMessage('');
     setStatusMessage('');
     try {
-      if (pending) {
+      if (pending?.signup) {
+        await sendVerificationCode(pending.email);
+        setPending(savePending(pending.email, pending.browser_key, true));
+      } else if (pending) {
         setPending(await requestLink());
       } else if (activeMode === 'reset-password-code') {
         await resetPassword(identifier);
@@ -255,7 +259,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
     }
 
     // Validate password strength and full name for sign-up
-    if (activeMode === 'sign-up') {
+    if (!pending && activeMode === 'sign-up') {
       if (!formData.firstName || !formData.firstName.trim()) {
         setErrorMessage('First name is required');
         return;
@@ -303,6 +307,13 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
           email: formData.email.trim() || undefined,
           eligibilityToken,
         });
+        if (useEmail && result.browser_key) {
+          setPending(savePending(result.email || identifier, result.browser_key, true));
+          setFormData(previous => ({ ...previous, password: '', code: '' }));
+          setPasswordRequirements({ minLength: false });
+          setShowPassword(false);
+          return;
+        }
         setStatusMessage(result.message || `If this ${identifierLabel} can be used, a code will arrive shortly. Only the newest code works.`);
         setFormData((prev) => ({
           ...prev,
@@ -383,6 +394,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
   };
 
   const renderDescription = () => {
+    if (pending?.signup) return `Open the verification link sent to ${pending.email} in this browser or enter the six-digit code below. Use the latest email within 10 minutes.`;
     if (pending) return `${activeMode === 'sign-in' ? 'If you have an account, check' : 'Check'} ${pending.email}. Open the link in this browser or enter the six-digit code below. Use the latest email within 10 minutes.`;
     switch (activeMode) {
       case 'sign-up':
@@ -503,7 +515,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
         {pending ? (
           <form className="auth-modal__form" onSubmit={handleSubmit}>
             <VerificationCodeInput value={formData.code} onChange={handleCodeChange} onSendCode={handleSendVerification} sendLabel="Resend email" isSubmitting={isSubmitting} />
-            <button type="submit" className="auth-modal__submit" disabled={isSubmitting}>{isSubmitting ? 'Verifying…' : 'Continue with code'}</button>
+            <button type="submit" className="auth-modal__submit" disabled={isSubmitting}>{isSubmitting ? 'Verifying…' : pending.signup ? 'Verify with code' : 'Continue with code'}</button>
             <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={handleChangeDestination}>Change email</button>
           </form>
         ) : activeMode === 'sign-up' && !eligibilityToken ? (
@@ -681,7 +693,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
 
           {useEmail && (activeMode === 'sign-in' || activeMode === 'sign-up') && (
             <button type="button" className="auth-modal__footer-link" disabled={isSubmitting} onClick={() => { setByLink(!byLink); setErrorMessage(''); }}>
-              {passwordless ? 'Use a password instead' : 'Use an email link or code instead'}
+              {passwordless ? 'Use a password instead' : activeMode === 'sign-up' ? 'Sign up without a password' : 'Use an email link or code instead'}
             </button>
           )}
 
@@ -727,7 +739,7 @@ export default function AuthModal({ isOpen, mode = 'sign-in', onClose, onVerifyS
             </div>
           )}
 
-          {!pending && activeMode === 'sign-up' && (
+          {(!pending || pending.signup) && activeMode === 'sign-up' && (
             <div className="auth-modal__footer">
               <span className="auth-modal__footer-text">Already have an account? </span>
               <button

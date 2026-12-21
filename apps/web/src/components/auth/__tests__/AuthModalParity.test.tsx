@@ -126,6 +126,7 @@ it('starts an invitation without a password and accepts a fallback code', async 
     vi.mocked(api.post).mockResolvedValue({ data: { browser_key: 'browser' } });
     methods.finishEmail.mockResolvedValue('/invite/demo');
     render(<AuthModal isOpen />);
+    fireEvent.click(screen.getByRole('button', { name: 'Use an email link or code instead' }));
     expect(screen.queryByLabelText('Password', { exact: true })).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'Email' }), { target: { value: 'player@example.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Email me a sign-in link' }));
