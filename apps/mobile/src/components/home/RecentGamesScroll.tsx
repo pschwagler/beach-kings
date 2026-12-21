@@ -1,5 +1,5 @@
-import React from 'react';
-import { Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Animated, Pressable, View, useWindowDimensions } from 'react-native';
 import AppText from '@/components/ui/AppText';
 import { useRouter } from 'expo-router';
 import type { MatchRecord } from '@beach-kings/shared';
@@ -17,13 +17,22 @@ interface GameDay {
   readonly matches: MatchRecord[];
 }
 
+interface GameGroup {
+  readonly key: string;
+  readonly leagueKey: string;
+  readonly matches: MatchRecord[];
+}
+
+const CARD_WIDTH = 136;
+const GROUP_INSET = spacing.xs + 1;
+const GROUP_GAP = spacing.sm;
+
 const dateLabelFormat = new Intl.DateTimeFormat('en-US', {
   month: 'long',
   day: 'numeric',
   year: 'numeric',
 });
-const weekdayFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short' });
-const monthFormat = new Intl.DateTimeFormat('en-US', { month: 'short' });
+const shortDateFormat = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** Gather the selected games by play date and keep their original order within each day. */
 function groupGameDays(matches: readonly MatchRecord[]) {
@@ -41,32 +50,70 @@ function groupGameDays(matches: readonly MatchRecord[]) {
   return [...days.entries()].sort(([left], [right]) => right.localeCompare(left));
 }
 
-function GameDateMarker({ date, label, stacked }: {
-  readonly date: Date | null;
-  readonly label: string;
-  readonly stacked: boolean;
-}): React.ReactNode {
-  if (stacked) {
-    return <AppText accessibilityRole="header" className="text-footnote font-semibold text-brand-teal">{label}</AppText>;
+/** Split a day's games when the league changes, keeping play order within the day. */
+function groupByLeague(matches: readonly MatchRecord[]) {
+  const groups: GameGroup[] = [];
+  const runsByLeague = new Map<string, number>();
+  for (const match of matches) {
+    const name = match.league_name?.trim();
+    const isLeague = match.league_id != null || Boolean(name);
+    const leagueKey = isLeague ? `league:${match.league_id ?? name}` : 'pickup';
+    const previous = groups.at(-1);
+    if (previous?.leagueKey === leagueKey) {
+      previous.matches.push(match);
+    } else {
+      const run = runsByLeague.get(leagueKey) ?? 0;
+      runsByLeague.set(leagueKey, run + 1);
+      groups.push({ key: `${leagueKey}:${run}`, leagueKey, matches: [match] });
+    }
   }
+  return groups;
+}
+
+function GroupHeading({ date, dateLabel, leagueLabel, groupWidth, offset, scrollX }: {
+  readonly date: Date | null;
+  readonly dateLabel: string;
+  readonly leagueLabel: string;
+  readonly groupWidth?: number;
+  readonly offset: number;
+  readonly scrollX: Animated.Value;
+}): React.ReactNode {
+  const [dateWidth, setDateWidth] = useState(0);
+  const contentWidth = groupWidth == null ? 0 : groupWidth - 2 * GROUP_INSET;
+  // The group clips the league text at its trailing edge while the date stays pinned.
+  const travel = dateWidth > 0 ? contentWidth - dateWidth : 0;
 
   return (
-    <View
+    <Animated.View
       accessible
       accessibilityRole="header"
-      accessibilityLabel={label}
-      className="w-11 shrink-0 items-center justify-center rounded-lg bg-info-tint px-xxs py-xs"
+      accessibilityLabel={`${dateLabel}, ${leagueLabel}`}
+      className="self-start pb-xxs pt-xxs"
+      style={{
+        maxWidth: groupWidth == null ? '100%' : Math.min(contentWidth, 210),
+        transform: travel > 0 ? [{
+          translateX: scrollX.interpolate({
+            inputRange: [offset, offset + travel],
+            outputRange: [0, travel],
+            extrapolate: 'clamp',
+          }),
+        }] : [],
+      }}
     >
-      {date == null ? (
-        <AppText className="text-center text-[10px] font-semibold text-brand-teal">No date</AppText>
-      ) : (
-        <>
-          <AppText className="text-caption font-semibold text-brand-teal">{weekdayFormat.format(date)}</AppText>
-          <AppText className="text-title3 font-bold text-brand-teal">{date.getDate()}</AppText>
-          <AppText className="text-caption font-semibold text-brand-teal">{monthFormat.format(date)}</AppText>
-        </>
-      )}
-    </View>
+      <View className={groupWidth == null ? 'flex-row flex-wrap items-center' : 'flex-row items-center'}>
+        <View
+          className="pr-xs"
+          onLayout={event => setDateWidth(event.nativeEvent.layout.width)}
+        >
+          <AppText className="text-caption font-bold text-brand-teal">
+            {date == null ? 'No date' : shortDateFormat.format(date)}
+          </AppText>
+        </View>
+        <AppText className="min-w-0 shrink text-caption text-muted" numberOfLines={groupWidth == null ? undefined : 1}>
+          · {leagueLabel}
+        </AppText>
+      </View>
+    </Animated.View>
   );
 }
 
@@ -97,8 +144,6 @@ function GameCard({ match, dateLabel, stacked }: {
       sessionId > 0) ||
     (typeof sessionId === 'string' && sessionId.trim().length > 0);
 
-  const showSessionStatusInMeta = sessionIsOpen && outcome !== 'pending';
-
   const outcomeLabel =
     outcome === 'win' ? 'Win' : outcome === 'loss' ? 'Loss' : 'Pending game';
   const partnerLabel = match.partner ? `You and ${match.partner}` : null;
@@ -109,10 +154,8 @@ function GameCard({ match, dateLabel, stacked }: {
     : ratingWaitsForAccount
       ? 'Rating pending until every player has an account'
       : null;
-  const typeLabel = match.league_id != null ? 'League game' : 'Pickup game';
-  const resultText = outcome === 'pending'
-    ? sessionIsOpen ? 'Session open' : 'Pending'
-    : outcomeLabel;
+  const typeLabel = match.league_id != null || match.league_name?.trim() ? 'League game' : 'Pickup game';
+  const resultText = outcome === 'pending' ? 'Pending' : outcomeLabel;
   const resultColor = outcome === 'win'
     ? 'text-success'
     : outcome === 'loss'
@@ -124,7 +167,8 @@ function GameCard({ match, dateLabel, stacked }: {
   ]
     .filter(Boolean)
     .join(', ');
-  const cardClassName = `min-h-touch rounded-card border border-divider bg-surface p-sm ${stacked ? '' : 'w-[136px] shrink-0'}`;
+  const cardClassName = 'min-h-touch rounded-lg border border-divider bg-surface p-sm';
+  const cardStyle = stacked ? undefined : { width: CARD_WIDTH };
 
   const content = (
     <>
@@ -163,15 +207,12 @@ function GameCard({ match, dateLabel, stacked }: {
           {match.opponent_2 ?? ''}
         </AppText>
       </AppText>
-      {showSessionStatusInMeta && (
-        <AppText className="mt-xs text-[11px] text-muted">Session open</AppText>
-      )}
     </>
   );
 
   if (!hasDestination) {
     return (
-      <View className={cardClassName}>
+      <View className={cardClassName} style={cardStyle}>
         {content}
       </View>
     );
@@ -182,7 +223,8 @@ function GameCard({ match, dateLabel, stacked }: {
       onPress={() => router.push(routes.session(sessionId))}
       accessibilityRole="link"
       accessibilityLabel={accessibilityLabel}
-      className={cardClassName}
+      className={`${cardClassName} active:bg-elevated`}
+      style={cardStyle}
     >
       {content}
     </Pressable>
@@ -194,8 +236,14 @@ export default function RecentGamesScroll({
   maxItems = 8,
 }: RecentGamesScrollProps): React.ReactNode {
   const { width, fontScale } = useWindowDimensions();
+  const [scrollX] = useState(() => new Animated.Value(0));
   const stacked = fontScale >= 1.6 || width - 2 * spacing.lg < 300;
   const visible = matches.slice(0, stacked ? Math.min(maxItems, 2) : maxItems);
+  const hasRail = !stacked && visible.length > 0;
+
+  useEffect(() => {
+    if (!hasRail) scrollX.setValue(0);
+  }, [hasRail, scrollX]);
 
   if (visible.length === 0) {
     return (
@@ -205,39 +253,60 @@ export default function RecentGamesScroll({
     );
   }
 
-  const days = groupGameDays(visible).map(([key, { date, matches: dayMatches }], index) => {
+  let nextOffset = 0;
+  const groups = groupGameDays(visible).flatMap(([key, { date, matches: dayMatches }]) => {
     const dateLabel = date == null ? null : dateLabelFormat.format(date);
-    const groupClassName = stacked
-      ? 'gap-sm'
-      : `flex-row gap-sm ${index > 0 ? 'border-l border-divider pl-sm' : ''}`;
-    return (
-      <View key={key} className={groupClassName}>
-        <GameDateMarker date={date} label={dateLabel ?? 'Date unavailable'} stacked={stacked} />
-        {dayMatches.map((match, gameIndex) => (
-          <GameCard
-            key={match.id == null ? `game-position-${gameIndex}` : `game-${match.id}`}
-            match={match}
-            dateLabel={dateLabel}
-            stacked={stacked}
+    return groupByLeague(dayMatches).map((group) => {
+      const namedMatch = group.matches.find(match => match.league_name?.trim());
+      const leagueLabel = namedMatch?.league_name?.trim() || (group.leagueKey === 'pickup' ? 'Pickup' : 'League');
+      const groupWidth = 2 * GROUP_INSET + group.matches.length * CARD_WIDTH
+        + (group.matches.length - 1) * GROUP_GAP;
+      const offset = nextOffset;
+      nextOffset += groupWidth + GROUP_GAP;
+      return (
+        <View
+          key={`${key}:${group.key}`}
+          className="overflow-hidden rounded-card border border-divider bg-info-tint px-xs pb-xs"
+          style={stacked ? undefined : { width: groupWidth }}
+        >
+          <GroupHeading
+            date={date}
+            dateLabel={dateLabel ?? 'Date unavailable'}
+            leagueLabel={leagueLabel}
+            groupWidth={stacked ? undefined : groupWidth}
+            offset={offset}
+            scrollX={scrollX}
           />
-        ))}
-      </View>
-    );
+          <View className={stacked ? 'gap-sm' : 'flex-1 flex-row gap-sm'}>
+            {group.matches.map((match, gameIndex) => (
+              <GameCard
+                key={match.id == null ? `game-position-${gameIndex}` : `game-${match.id}`}
+                match={match}
+                dateLabel={dateLabel}
+                stacked={stacked}
+              />
+            ))}
+          </View>
+        </View>
+      );
+    });
   });
 
   if (stacked) {
-    return <View className="gap-sm">{days}</View>;
+    return <View className="gap-sm">{groups}</View>;
   }
 
   return (
-    <ScrollView
+    <Animated.ScrollView
       testID="recent-games-row"
       horizontal
       alwaysBounceHorizontal={false}
       className="-mx-lg"
-      contentContainerStyle={{ gap: spacing.sm, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs }}
+      contentContainerStyle={{ gap: GROUP_GAP, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs }}
+      onScroll={Animated.event([{ nativeEvent: { contentOffset: { x: scrollX } } }], { useNativeDriver: true })}
+      scrollEventThrottle={16}
     >
-      {days}
-    </ScrollView>
+      {groups}
+    </Animated.ScrollView>
   );
 }

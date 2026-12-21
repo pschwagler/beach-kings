@@ -32,7 +32,7 @@ describe('RecentGamesScroll', () => {
     expect(getByText('No games yet')).toBeTruthy();
   });
 
-  it('renders a win with the date in the group marker and the league in the accessible name', () => {
+  it('renders both teams and puts the date and league in the group heading', () => {
     const match = {
       id: 1,
       session_id: 11,
@@ -44,12 +44,12 @@ describe('RecentGamesScroll', () => {
       date: '2026-04-01',
       league_name: 'South Bay',
     };
-    const { getByText, getByRole, queryByText } = render(<RecentGamesScroll matches={[match]} />);
+    const { getByText, getByRole } = render(<RecentGamesScroll matches={[match]} />);
     expect(getByText('Win')).toBeTruthy();
     expect(getByText('21-18')).toBeTruthy();
-    expect(getByRole('header', { name: 'April 1, 2026' })).toBeTruthy();
-    expect(queryByText(/South Bay/)).toBeNull();
-    expect(getByRole('link', { name: /April 1, 2026, South Bay/ })).toBeTruthy();
+    expect(getByRole('header', { name: 'April 1, 2026, South Bay' })).toBeTruthy();
+    expect(getByText(/South Bay/)).toBeTruthy();
+    expect(getByRole('link', { name: /You and Ben, versus Chris and Dee, April 1, 2026, South Bay/ })).toBeTruthy();
   });
 
   it('renders a loss card when result is not a win', () => {
@@ -69,20 +69,19 @@ describe('RecentGamesScroll', () => {
     expect(queryByText('Loss')).toBeNull();
   });
 
-  it('shows an open session as understated text alongside a known result', () => {
-    const match = { id: 3, result: 'W', session_status: 'pending' };
-    const { getByText } = render(
-      <RecentGamesScroll matches={[match] as any} />,
-    );
+  it('keeps open session status available to screen readers without adding a line to a result', () => {
+    const match = { id: 3, result: 'W', session_id: 31, session_status: 'pending' };
+    const { getByText, queryByText, getByRole } = render(<RecentGamesScroll matches={[match]} />);
     expect(getByText('Win')).toBeTruthy();
-    expect(getByText('Session open')).toBeTruthy();
+    expect(queryByText('Session open')).toBeNull();
+    expect(getByRole('link', { name: /Session awaiting submission/ })).toBeTruthy();
   });
 
-  it('uses the open session status in place of a generic pending result', () => {
+  it('shows Pending when an open session has no result', () => {
     const match = { id: 3, session_status: 'active' };
     const { getByText, queryByText } = render(<RecentGamesScroll matches={[match]} />);
-    expect(getByText('Session open')).toBeTruthy();
-    expect(queryByText('Pending')).toBeNull();
+    expect(getByText('Pending')).toBeTruthy();
+    expect(queryByText('Session open')).toBeNull();
   });
 
   it('keeps play type and rating status in the card’s accessible name without visual badges', () => {
@@ -141,7 +140,7 @@ describe('RecentGamesScroll', () => {
     ]} />);
 
     expect(getAllByRole('header').map((header) => header.props.accessibilityLabel)).toEqual([
-      'April 2, 2026', 'April 1, 2026', 'Date unavailable',
+      'April 2, 2026, Pickup', 'April 1, 2026, Pickup', 'Date unavailable, Pickup',
     ]);
     expect(getAllByRole('link').map((card) => card.props.accessibilityLabel)).toEqual([
       'Pending game, 21-19, Pickup game, April 2, 2026',
@@ -150,6 +149,28 @@ describe('RecentGamesScroll', () => {
       'Pending game, 21-15, Pickup game, April 1, 2026',
       'Pending game, 21-16, Pickup game',
       'Pending game, 21-14, Pickup game',
+    ]);
+  });
+
+  it('gives league and pickup games on the same day their own headings in play order', () => {
+    const date = '2026-04-01';
+    const { getAllByRole } = render(<RecentGamesScroll matches={[
+      { id: 1, session_id: 11, score: '21-18', date, league_id: 5, league_name: 'South Bay' },
+      { id: 2, session_id: 12, score: '21-19', date, league_id: 5, league_name: 'South Bay' },
+      { id: 3, session_id: 13, score: '21-15', date },
+      { id: 4, session_id: 14, score: '21-17', date, league_id: 5, league_name: 'South Bay' },
+      { id: 5, session_id: 15, score: '21-16', date, league_id: 6, league_name: 'South Bay' },
+    ]} />);
+
+    expect(getAllByRole('header').map((header) => header.props.accessibilityLabel)).toEqual([
+      'April 1, 2026, South Bay', 'April 1, 2026, Pickup', 'April 1, 2026, South Bay', 'April 1, 2026, South Bay',
+    ]);
+    expect(getAllByRole('link').map((card) => card.props.accessibilityLabel)).toEqual([
+      'Pending game, 21-18, League game, April 1, 2026, South Bay',
+      'Pending game, 21-19, League game, April 1, 2026, South Bay',
+      'Pending game, 21-15, Pickup game, April 1, 2026',
+      'Pending game, 21-17, League game, April 1, 2026, South Bay',
+      'Pending game, 21-16, League game, April 1, 2026, South Bay',
     ]);
   });
 
