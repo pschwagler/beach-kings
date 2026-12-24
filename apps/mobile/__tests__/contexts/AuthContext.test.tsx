@@ -575,6 +575,7 @@ describe('AuthProvider — signup', () => {
   it('signs up with email and does not authenticate until verification', async () => {
     mockSignup.mockResolvedValue({
       status: 'pending_verification',
+      browser_key: 'a'.repeat(43),
       message: 'Check your email for a verification code',
     });
 
@@ -592,6 +593,7 @@ describe('AuthProvider — signup', () => {
     });
 
     expect(mockSignup).toHaveBeenCalledWith({
+      verification_link: 'app',
       email: 'new@example.com',
       phone_number: undefined,
       password: 'password123',
@@ -601,6 +603,16 @@ describe('AuthProvider — signup', () => {
     });
     expect(mockSetAuthTokens).not.toHaveBeenCalled();
     expect(result.current.isAuthenticated).toBe(false);
+    expect(result.current.pendingSignupEmail).toBe('new@example.com');
+    (api.verifyEmail as jest.Mock).mockResolvedValue(mockAuthResponse);
+    await expect(result.current.verifyEmail('other@example.com', 'b'.repeat(43))).rejects.toThrow();
+    expect(api.verifyEmail).not.toHaveBeenCalled();
+    await act(async () => {
+      await result.current.verifyEmail('new@example.com', 'b'.repeat(43));
+    });
+    expect(api.verifyEmail).toHaveBeenCalledWith('new@example.com', 'b'.repeat(43), 'a'.repeat(43));
+    expect(result.current.pendingSignupEmail).toBeNull();
+    expect(result.current.isAuthenticated).toBe(true);
   });
 
   it('passes optional phoneNumber through to api.signup', async () => {

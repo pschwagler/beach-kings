@@ -460,3 +460,60 @@ class TestResetPasswordEmailVerify:
             json={"email": EMAIL, "code": "000000"},
         )
         assert response.status_code == 401
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("client", ["app", "web"])
+async def test_password_signup_delivery_resend_and_one_use(db_session, monkeypatch, client):
+    from unittest.mock import AsyncMock
+
+    from sqlalchemy import select
+
+    from backend.database.models import AuthDeliveryJob, VerificationCode
+    from backend.services.auth import auth_delivery_worker
+
+    binding = {"client": client, "browser": "a" * 43}
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "_send_code_email", send)
+    db = db_session
+
+    async def issue(code, signup_binding):
+        assert await user_service.create_verification_code(
+            session=db,
+            email=EMAIL,
+            password_hash="hash",
+            code=code,
+            delivery_channel="email",
+            delivery_purpose="signup",
+            signup_binding=signup_binding,
+        )
+        row = await db.scalar(
+            select(VerificationCode).where(
+                VerificationCode.email == EMAIL, VerificationCode.used.is_(False)
+            )
+        )
+        return row.signin_state["link"]
+
+    old = await issue("123456", binding)
+    pending = await user_service.get_pending_verification_data(db, email=EMAIL)
+    assert pending["signup_binding"] == binding
+    proof = await issue("654321", pending["signup_binding"])
+    job = await db.scalar(select(AuthDeliveryJob).order_by(AuthDeliveryJob.id.desc()))
+    assert await auth_delivery_worker.process_job(db, job) == "delivered"
+    body = send.await_args.args[2]
+    html = send.await_args.kwargs["html"]
+    path = f"/email-confirm#{client}.{proof}"
+    assert path in body and path + '"' in html and "Verify my email</a>" in html
+    assert "654321" in body and "654321" in html and binding["browser"] not in body + html
+    verify = user_service.verify_and_mark_email_code_used
+    assert not await verify(db, EMAIL, old, browser_key=binding["browser"])
+    assert not await verify(db, EMAIL, "123456")
+    assert not await verify(db, EMAIL, proof, browser_key="b" * 43)
+    assert not await verify(db, EMAIL, proof)
+    if client == "web":
+        result = await verify(db, EMAIL, proof, browser_key=binding["browser"])
+    else:
+        result = await verify(db, EMAIL, "654321")
+    assert result["password_hash"] == "hash"
+    assert not await verify(db, EMAIL, "654321")
+    assert not await verify(db, EMAIL, proof, browser_key=binding["browser"])

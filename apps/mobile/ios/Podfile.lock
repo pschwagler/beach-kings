@@ -6,7 +6,7 @@ PODS:
   - EXJSONUtils (58.0.1)
   - EXManifests (58.0.1):
     - ExpoModulesCore
-  - Expo (58.1.4):
+  - Expo (58.1.5):
     - boost
     - DoubleConversion
     - ExpoModulesCore
@@ -181,13 +181,13 @@ PODS:
     - ExpoModulesCore
   - ExpoKeepAwake (58.0.4):
     - ExpoModulesCore
-  - ExpoLinking (58.0.17):
+  - ExpoLinking (58.0.18):
     - ExpoModulesCore
   - ExpoLocation (58.0.24):
     - ExpoModulesCore
   - ExpoLogBox (58.0.16):
     - React-Core
-  - ExpoModulesCore (58.2.3):
+  - ExpoModulesCore (58.2.4):
     - boost
     - DoubleConversion
     - ExpoModulesJSI
@@ -221,22 +221,22 @@ PODS:
   - ExpoModulesJSI (58.0.24):
     - React-Core
     - ReactCommon
-  - ExpoModulesWorklets (58.2.3):
+  - ExpoModulesWorklets (58.2.4):
     - ExpoModulesCore
     - ExpoModulesJSI
-  - ExpoModulesWorkletsAdapter (58.2.3):
+  - ExpoModulesWorkletsAdapter (58.2.4):
     - ExpoModulesCore
     - ExpoModulesJSI
     - ExpoModulesWorklets
     - RNWorklets
   - ExpoNotifications (58.1.12):
     - ExpoModulesCore
-  - ExpoRouter (58.1.1):
+  - ExpoRouter (58.1.2):
     - ExpoModulesCore
     - RNScreens
   - ExpoSecureStore (58.0.4):
     - ExpoModulesCore
-  - ExpoSplashScreen (58.0.15):
+  - ExpoSplashScreen (58.0.16):
     - ExpoModulesCore
   - ExpoStatusBar (58.0.6):
     - ExpoModulesCore

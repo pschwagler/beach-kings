@@ -104,6 +104,7 @@ interface CoreAuthContextValue extends AuthState {
     readonly eligibilityToken?: string;
   }) => Promise<void>;
   readonly verifyPhone: (phoneNumber: string, code: string) => Promise<void>;
+  readonly pendingSignupEmail: string | null;
   readonly verifyEmail: (email: string, code: string) => Promise<void>;
   readonly logout: () => Promise<void>;
   readonly rotateSessionTokens: (
@@ -257,6 +258,7 @@ export default function AuthProvider({
     profileComplete: false,
     isNewUser: false,
   });
+  const [pendingSignup, setPendingSignup] = useState<{ email: string; key: string } | null>(null);
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [restoreFailed, setRestoreFailed] = useState(false);
 
@@ -388,6 +390,7 @@ export default function AuthProvider({
         queryClient.clear();
         credentialOwnerRevisionRef.current += 1;
         credentialOwnerRevision = credentialOwnerRevisionRef.current;
+        setPendingSignup(null);
         // In-memory credentials install before native persistence. Bound the
         // latter so a stalled old storage mutation cannot block account B.
         const persistence = api.setAuthTokens(
@@ -669,7 +672,9 @@ export default function AuthProvider({
     // The signup call now returns a pending-verification response for the
     // email/phone-only branches; session state is not authenticated yet.
     // The verifyEmail/verifyPhone call is what ultimately authenticates.
-    await api.signup({
+    setPendingSignup(null);
+    const response = await api.signup({
+      ...(!params.phoneNumber && { verification_link: 'app' as const }),
       email: params.email,
       phone_number: params.phoneNumber || undefined,
       password: params.password,
@@ -677,6 +682,9 @@ export default function AuthProvider({
       last_name: params.lastName,
       eligibility_token: params.eligibilityToken,
     });
+    if (params.email && response.browser_key) {
+      setPendingSignup({ email: params.email, key: response.browser_key });
+    }
   }, []);
 
   const loginWithGoogle = useCallback(
@@ -713,15 +721,23 @@ export default function AuthProvider({
 
   const verifyEmail = useCallback(
     async (email: string, code: string) => {
+      const isLink = /^[A-Za-z0-9_-]{43}$/.test(code);
+      const key = pendingSignup?.email === email ? pendingSignup.key : undefined;
+      if (isLink && (!key || stateRef.current.isAuthenticated)) {
+        throw new Error('Return to the app where you signed up and enter the email code.');
+      }
       const revision = beginAuthOperation();
       if (!(await prepareAuthentication(revision))) return;
-      const data = await api.verifyEmail(email, code);
+      const data = isLink
+        ? await api.verifyEmail(email, code, key)
+        : await api.verifyEmail(email, code);
       await completeAuthentication(revision, data);
     },
-    [beginAuthOperation, completeAuthentication, prepareAuthentication],
+    [beginAuthOperation, completeAuthentication, prepareAuthentication, pendingSignup],
   );
 
   const logout = useCallback(async () => {
+    setPendingSignup(null);
     inviteReturnToken.current = null;
     if (logoutInFlightRef.current != null) return;
     if (!stateRef.current.isAuthenticated && !stateRef.current.isLoading) return;
@@ -845,6 +861,7 @@ export default function AuthProvider({
     loginWithApple,
     ...developmentAuthExtension,
     verifyPhone,
+    pendingSignupEmail: pendingSignup?.email ?? null,
     verifyEmail,
     logout,
     rotateSessionTokens,

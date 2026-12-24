@@ -157,6 +157,7 @@ class InviteDetailsResponse(BaseModel):
     inviter_name: str
     placeholder_name: str
     match_count: int
+    scores: list[tuple[int, int]] = Field(default_factory=list)
     league_names: List[str]
     status: str
 

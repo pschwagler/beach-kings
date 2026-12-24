@@ -30,11 +30,14 @@ function maskPhone(phone: string): string {
 }
 
 export default function VerifyScreen(): React.ReactNode {
-  const { phone, email } = useLocalSearchParams<{
+  const { phone, email: routeEmail, signupLink } = useLocalSearchParams<{
+    signupLink?: string;
     phone?: string;
     email?: string;
   }>();
-  const { verifyPhone, verifyEmail } = useAuth();
+  const { verifyPhone, verifyEmail, pendingSignupEmail } = useAuth();
+  const email = signupLink == null ? routeEmail : pendingSignupEmail;
+  const [opening, setOpening] = useState(false);
   const { enabled: phoneEnabled, isLoading: flagsLoading } = useFeatureFlag('phone_auth');
   const router = useRouter();
 
@@ -145,6 +148,20 @@ export default function VerifyScreen(): React.ReactNode {
     router.replace(routes.forgotPassword());
   }, [router]);
 
+  if (signupLink != null && (!email || typeof signupLink !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(signupLink))) {
+    return (
+      <SafeAreaView className="flex-1 bg-page">
+        <TopNav title="Verify Email" showBack />
+        <View className="flex-1 justify-center px-lg gap-md">
+          <AppText className="text-body text-default">
+            Enter the code from your latest email where you started signup. If you closed the app, start signup again.
+          </AppText>
+          <Button title="Start again" onPress={handleUseDifferent} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (mode === 'phone' && !phoneEnabled) {
     return flagsLoading ? null : <Redirect href={routes.signup()} />;
   }
@@ -172,14 +189,34 @@ export default function VerifyScreen(): React.ReactNode {
         <View className="flex-1 justify-center px-lg">
           <View className="items-center mb-xl">
             <AppText className="text-title2 font-bold text-default mb-sm">
-              Enter Verification Code
+              {signupLink ? 'Verify your email' : mode === 'email' ? 'Check your email' : 'Enter Verification Code'}
             </AppText>
             <AppText className="text-body text-muted text-center">
-              If {destination} can be used, a 6-digit code will arrive shortly.
-              {'\n'}Only the newest code works.
+              {signupLink ? destination : mode === 'email' && pendingSignupEmail === email
+                ? `Open the link sent to ${destination} or enter the 6-digit code below.`
+                : `If ${destination} can be used, a 6-digit code will arrive shortly.`}
+              {!signupLink && '\nOnly the newest code works.'}
             </AppText>
           </View>
 
+          {signupLink && (
+            <View className="gap-md mb-md">
+              <Button
+                title="Verify my email"
+                loading={opening}
+                disabled={opening || isSubmitting}
+                onPress={async () => {
+                  setOpening(true);
+                  try {
+                    await onSubmit({ code: signupLink });
+                  } finally {
+                    setOpening(false);
+                  }
+                }}
+              />
+              <AppText className="text-body text-muted text-center">Or enter your email code</AppText>
+            </View>
+          )}
           <View className="items-center mb-md">
             <Controller
               control={control}
@@ -217,7 +254,7 @@ export default function VerifyScreen(): React.ReactNode {
             <Button
               title="Verify"
               onPress={handleSubmit(onSubmit)}
-              disabled={isSubmitting}
+              disabled={isSubmitting || opening}
               loading={isSubmitting}
             />
 

@@ -34,7 +34,7 @@ function InviteLanding({ token }: { token: string }) {
 
   // --- Page state ---
   const [pageState, setPageState] = useState('loading'); // loading | loaded | error
-  const [invite, setInvite] = useState<{ inviter_name: string; placeholder_name: string; match_count: number; league_names?: string[]; status?: string } | null>(null);
+  const [invite, setInvite] = useState<{ inviter_name: string; placeholder_name: string; match_count: number; scores?: [number, number][]; league_names?: string[]; status?: string } | null>(null);
   const [errorMessage, setErrorMessage] = useState('');
 
   // --- Claim state ---
@@ -70,6 +70,16 @@ function InviteLanding({ token }: { token: string }) {
     fetchInvite();
   }, [fetchInvite]);
 
+  useEffect(() => {
+    function onClaim(event: StorageEvent) {
+      if (event.key === 'beach_claim_complete' && event.newValue === window.location.pathname) {
+        router.replace('/home?tab=my-games');
+      }
+    }
+    window.addEventListener('storage', onClaim);
+    return () => window.removeEventListener('storage', onClaim);
+  }, [router]);
+
   // --- Auth handlers ---
   const handleSignOut = async () => {
     try {
@@ -98,6 +108,7 @@ function InviteLanding({ token }: { token: string }) {
       const result = await claimInvite(token);
       setClaimResult(result);
       setClaimState('success');
+      if (invite?.match_count && !result.warnings?.length) router.replace('/home?tab=my-games');
       void Promise.all([fetchCurrentUser(), refreshLeagues()]);
     } catch (err: any) {
       if (err.response?.status === 400 && err.response?.data?.detail === 'Invite has already been claimed') {
@@ -171,6 +182,11 @@ function InviteLanding({ token }: { token: string }) {
           {invite.match_count === 1 ? 'match' : 'matches'} waiting for you
         </span>
       </div>}
+      {!!invite.scores?.length && (
+        <p className="invite-page__description">
+          Recent scores · <strong>{invite.scores.map(([ours, theirs]) => `${ours}–${theirs}`).join('  ·  ')}</strong>
+        </p>
+      )}
       {(invite.league_names?.length ?? 0) > 0 && (
         <div className="invite-page__leagues">
           {invite.league_names?.map((name: string) => (
@@ -193,11 +209,11 @@ function InviteLanding({ token }: { token: string }) {
     <div className="invite-page__card">
       {renderInviteContext()}
       <p className="invite-page__cta-hint">
-        Create an account or log in to claim your profile.
+        No app download needed. Sign up to claim this profile, or log in to an existing account.
       </p>
       <div className="invite-page__cta-group">
         <Button onClick={handleSignUp} className="invite-page__cta">
-          Sign Up
+          Sign Up &amp; Claim
         </Button>
         <Button variant="outline" onClick={handleSignIn} className="invite-page__cta">
           Log In

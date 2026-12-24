@@ -41,6 +41,7 @@ class EmailVerifyRequest(BaseModel):
 
     email: str
     code: str
+    browser_key: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{43}$")
 
 
 class AddSigninEmailRequest(BaseModel):

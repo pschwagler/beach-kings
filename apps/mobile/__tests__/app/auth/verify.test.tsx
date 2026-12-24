@@ -36,6 +36,7 @@ jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     verifyPhone: mockVerifyPhone,
     verifyEmail: mockVerifyEmail,
+    pendingSignupEmail: 'test@example.com',
   }),
 }));
 
@@ -278,6 +279,14 @@ describe('VerifyScreen (email mode)', () => {
   it('renders "Verify Email" as title', () => {
     const { getByText } = render(<VerifyScreen />);
     expect(getByText('Verify Email')).toBeTruthy();
+  });
+
+  it('confirms a link only on tap using the pending email, ignoring the URL email', async () => {
+    mockSearchParams = { signupLink: 'b'.repeat(43), email: 'other@example.com' };
+    const screen = render(<VerifyScreen />);
+    expect(mockVerifyEmail).not.toHaveBeenCalled();
+    await act(async () => fireEvent.press(screen.getByLabelText('Verify my email')));
+    expect(mockVerifyEmail).toHaveBeenCalledWith('test@example.com', 'b'.repeat(43));
   });
 
   it('accepts an entire pasted email code in one field', async () => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "../contexts/AuthContext";
 import { useAuthModal } from "../contexts/AuthModalContext";
@@ -49,16 +49,18 @@ export default function HomePage({ initialTab = 'home' }: HomePageProps) {
     }
   }, [isAuthenticated, isInitializing, sessionExpired, router]);
 
+  const promptedPlayer = useRef<number | null>(null);
+
   // Check if profile is incomplete and open modal if needed.
   // This runs every time the user visits the home page or when currentUserPlayer changes.
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || activeTab === "my-games") return;
 
     // null means the player record has not loaded yet — wait for it.
     if (currentUserPlayer === null) return;
 
     // Avoid re-opening the modal while it is already showing.
-    if (isModalOpen) return;
+    if (isModalOpen || promptedPlayer.current === currentUserPlayer.id) return;
 
     // Check if profile is incomplete (missing gender, level, or city).
     const profileIncomplete = isProfileIncomplete(currentUserPlayer);
@@ -66,6 +68,7 @@ export default function HomePage({ initialTab = 'home' }: HomePageProps) {
     if (profileIncomplete) {
       // Small delay to ensure the page is rendered and avoid conflicts with other modals.
       const timeoutId = setTimeout(() => {
+        promptedPlayer.current = currentUserPlayer.id;
         openModal(MODAL_TYPES.PLAYER_PROFILE, {
           currentUserPlayer: currentUserPlayer,
           onSuccess: async () => {
@@ -76,7 +79,7 @@ export default function HomePage({ initialTab = 'home' }: HomePageProps) {
 
       return () => clearTimeout(timeoutId);
     }
-  }, [isAuthenticated, currentUserPlayer, isModalOpen, openModal, fetchCurrentUser]);
+  }, [activeTab, isAuthenticated, currentUserPlayer, isModalOpen, openModal, fetchCurrentUser]);
 
   // Navigation blocking is now handled by ProfileTab using useBlocker hook
 

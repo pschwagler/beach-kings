@@ -7,7 +7,10 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements-runtime.lock .
+# CVE-2026-137940: exclude the unused native ImageMath extension from the
+# installation layer until a fixed Pillow wheel replaces 13.0.0.
 RUN python -m pip install --no-cache-dir --require-hashes -r requirements-runtime.lock \
+    && python -c "import os, PIL; from importlib.util import find_spec; PIL.__version__ != '13.0.0' or os.unlink(find_spec('PIL._imagingmath').origin)" \
     && python -m pip uninstall -y pip setuptools wheel
 COPY apps/backend ./backend
 COPY entrypoint.sh /app/entrypoint.sh
@@ -22,3 +25,4 @@ RUN python -m ensurepip --upgrade \
     && python -m pip install --no-cache-dir -r requirements-dev.txt
 
 FROM runtime AS production
+RUN python -c "import PIL, importlib.util; assert PIL.__version__ != '13.0.0' or importlib.util.find_spec('PIL._imagingmath') is None"

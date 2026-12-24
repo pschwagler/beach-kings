@@ -1,6 +1,6 @@
 """Common models."""
 
-from typing import Optional, List
+from typing import Optional, List, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
@@ -264,6 +264,7 @@ class SignupRequest(BaseModel):
     phone_number: Optional[str] = None
     email: Optional[str] = None
     password: str
+    verification_link: Literal["web", "app"] | None = None
     full_name: Optional[str] = None
     first_name: Optional[str] = None
     last_name: Optional[str] = None

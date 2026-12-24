@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import random
+import secrets
 import time
 from datetime import datetime, timedelta
 from typing import Dict, Any
@@ -34,7 +35,7 @@ from backend.services import (
     auth_delivery_service,
 )
 from backend.api.auth_dependencies import get_current_user
-from backend.services.auth import signin_email_service
+from backend.services.auth import signin_email_service, passwordless
 from backend.services.platform import feature_flag_service
 from backend.api.provider_errors import SafeAppleAuthError
 from backend.models.schemas.auth import AddSigninEmailRequest
@@ -232,6 +233,16 @@ async def signup(
             reservation = await rate_limiting_service.reserve_code_delivery(
                 http_request, email, channel="email"
             )
+            # Only upgraded clients opt in. Return an indistinguishable key even
+            # when signup is suppressed for an existing account.
+            link = payload.verification_link
+            binding = {"browser_key": secrets.token_urlsafe(32)} if link else {}
+            reply = {
+                "status": "success",
+                "message": _GENERIC_SIGNUP_MESSAGE,
+                "email": email,
+                **binding,
+            }
             if await user_service.check_email_exists(session, email):
                 await auth_delivery_service.enqueue_noop(
                     session, channel="email", purpose="signup"
@@ -240,7 +251,7 @@ async def signup(
                 await rate_limiting_service.clear_verification_failures(email)
                 return await _delivery_response(
                     started_at,
-                    {"status": "success", "message": _GENERIC_SIGNUP_MESSAGE, "email": email},
+                    reply,
                 )
 
             success = await user_service.create_verification_code(
@@ -253,6 +264,9 @@ async def signup(
                 youth_facts=youth_facts,
                 delivery_channel="email",
                 delivery_purpose="signup",
+                signup_binding={"client": link, "browser": binding["browser_key"]}
+                if link
+                else None,
             )
             if not success:
                 await rate_limiting_service.release_code_delivery(reservation)
@@ -262,11 +276,7 @@ async def signup(
 
             return await _delivery_response(
                 started_at,
-                {
-                    "status": "success",
-                    "message": _GENERIC_SIGNUP_MESSAGE,
-                    "email": email,
-                },
+                reply,
             )
 
         # Phone signup path (web)
@@ -949,6 +959,7 @@ async def send_email_verification(
         name=pending.get("name"),
         email=email,
         youth_facts=pending.get("youth_facts"),
+        signup_binding=pending.get("signup_binding"),
         delivery_channel="email",
         delivery_purpose="signup",
     )
@@ -1162,7 +1173,10 @@ async def verify_email(
         await rate_limiting_service.ensure_verification_available(request, email)
 
         signup_data = await user_service.verify_and_mark_email_code_used(
-            session, email, payload.code
+            session,
+            email,
+            payload.code,
+            **({"browser_key": payload.browser_key} if payload.browser_key else {}),
         )
         if not signup_data:
             await _record_bad_code(session, email, email=email)
@@ -1406,7 +1420,7 @@ async def reset_password_email_verify(
         code_result = await user_service.verify_and_mark_email_code_used(
             session, email, payload.code
         )
-        if not code_result:
+        if not code_result or code_result.get("password_hash"):
             await _record_bad_code(session, email, email=email)
             raise INVALID_VERIFICATION_CODE_RESPONSE
 
@@ -1946,3 +1960,44 @@ async def change_password(
     except Exception:
         logger.exception("Error changing password")
         raise HTTPException(status_code=500, detail="Error changing password. Please try again.")
+
+
+@router.post("/api/auth/passwordless/request")
+@limiter.limit("10/minute")
+async def start_passwordless(
+    request: Request, payload: passwordless.Start, session: AsyncSession = Depends(get_db_session)
+):
+    started = time.monotonic()
+    email = signin_email_service.normalize_link_email(payload.email)
+    reservation = await rate_limiting_service.reserve_code_delivery(
+        request, email, channel="email"
+    )
+    browser_key = secrets.token_urlsafe(32)
+    try:
+        await passwordless.issue(session, email, payload, browser_key)
+    except Exception:
+        await rate_limiting_service.release_code_delivery(reservation)
+        raise
+    return await _delivery_response(started, {"browser_key": browser_key})
+
+
+@router.post("/api/auth/passwordless/verify", response_model=AuthResponse)
+@limiter.limit("15/minute")
+async def verify_passwordless(
+    request: Request, payload: passwordless.Finish, session: AsyncSession = Depends(get_db_session)
+):
+    email = signin_email_service.normalize_link_email(payload.email)
+    await rate_limiting_service.ensure_verification_available(request, email)
+    user, new = await passwordless.consume(session, email, payload)
+    await _maybe_cancel_deletion(session, user)
+    access, refresh = await _issue_tokens(session, user)
+    return AuthResponse(
+        access_token=access,
+        refresh_token=refresh,
+        user_id=user["id"],
+        phone_number=user.get("phone_number"),
+        is_verified=True,
+        auth_provider=user["auth_provider"],
+        profile_complete=await _check_profile_complete(session, user["id"]),
+        is_new_user=new,
+    )

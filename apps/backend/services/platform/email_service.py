@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from backend.services import settings_service
 from backend.services.auth.auth_service import DEPLOYED_ENVIRONMENTS
 from backend.utils.constants import APP_NAME
+from backend.services.platform.auth_email import verification_html
 
 # Load environment variables
 load_dotenv()
@@ -62,8 +63,9 @@ async def send_email_request(
     body: str,
     *,
     idempotency_key: str | None = None,
+    html: str | None = None,
 ) -> httpx.Response:
-    """Submit a plain-text transactional email to Resend."""
+    """Submit a transactional email to Resend."""
     api_key = os.getenv("RESEND_API_KEY") or RESEND_API_KEY
     from_email = os.getenv("RESEND_FROM_EMAIL") or RESEND_FROM_EMAIL
     if not api_key:
@@ -83,6 +85,7 @@ async def send_email_request(
                 "to": [to_email],
                 "subject": subject,
                 "text": body,
+                **({"html": html} if html else {}),
             },
         )
 
@@ -207,9 +210,10 @@ async def _send_code_email(
     body: str,
     session: Optional[AsyncSession] = None,
     idempotency_key: str | None = None,
+    html: str | None = None,
 ) -> bool:
     """
-    Generic helper to send a plain-text email via Resend.
+    Generic helper to send a verification email via Resend.
 
     Local environments can stub delivery. Production requires an enabled provider.
     """
@@ -223,7 +227,11 @@ async def _send_code_email(
 
     try:
         response = await send_email_request(
-            to_email, subject, body, idempotency_key=idempotency_key
+            to_email,
+            subject,
+            body,
+            idempotency_key=idempotency_key,
+            **({"html": html} if html else {}),
         )
 
         if 200 <= response.status_code < 300:
@@ -268,7 +276,16 @@ async def send_verification_code_email(
         "If you did not request this code, you can safely ignore this email.\n"
     )
     return await _send_code_email(
-        email, subject, body, session=session, idempotency_key=idempotency_key
+        email,
+        subject,
+        body,
+        session=session,
+        idempotency_key=idempotency_key,
+        html=verification_html(
+            code,
+            title="Verify your email",
+            instruction="Enter this code in Beach League to verify your email.",
+        ),
     )
 
 
@@ -298,4 +315,83 @@ async def send_password_reset_code_email(
     )
     return await _send_code_email(
         email, subject, body, session=session, idempotency_key=idempotency_key
+    )
+
+
+async def send_signin_link_email(
+    email: str, link: str, code: str, *, session: AsyncSession, idempotency_key: str
+) -> bool:
+    """The fragment stays out of HTTP access logs and preview requests."""
+    from backend.utils.frontend_url import get_frontend_base_url
+
+    url = f"{get_frontend_base_url()}/email-confirm#{link}"
+    body = (
+        f"Continue to {APP_NAME}\n\n"
+        f"Open this link in the browser where you started:\n{url}\n\n"
+        f"On another device or browser? Enter this code on the original screen:\n{code}\n\n"
+        "The link and code expire in 10 minutes. Only the latest email works. "
+        "Use either once. Never share them.\n"
+        "If you didn’t request this email, ignore it."
+    )
+    return await _send_code_email(
+        email,
+        f"Your {APP_NAME} sign-in link and code",
+        body,
+        html=verification_html(
+            code,
+            title="Sign in to Beach League",
+            instruction="Open this link in the browser where you started.",
+            url=url,
+            action="Sign in",
+            fallback="Or paste this code into your sign-in screen.",
+        ),
+        session=session,
+        idempotency_key=idempotency_key,
+    )
+
+
+async def send_signup_link_email(
+    email: str, client: str, link: str, code: str, *, session: AsyncSession, idempotency_key: str
+) -> bool:
+    """Verify a pending password signup without placing the client binding in mail."""
+    from backend.utils.frontend_url import get_frontend_base_url
+
+    url = f"{get_frontend_base_url()}/email-confirm#{client}.{link}"
+    where = (
+        "on the device where you started"
+        if client == "app"
+        else "in the browser where you started"
+    )
+    body = (
+        f"Welcome to {APP_NAME}!\n\n"
+        f"To finish creating your account, open this link {where}:\n{url}\n\n"
+        f"Or enter this code on the signup screen:\n{code}\n\n"
+        "Use either option once within 10 minutes. Only the newest email works.\n"
+        "Next time, sign in with your email and password.\n\n"
+        "If you didn’t start this signup, ignore this email. Never share your link or code."
+    )
+    html = verification_html(
+        code,
+        title="Verify your email",
+        instruction=(
+            "Finish signing up on the device where you started."
+            if client == "app"
+            else "Finish signing up in the browser where you started."
+        ),
+        url=url,
+        action="Verify my email",
+        fallback=(
+            "Or paste this code into the app."
+            if client == "app"
+            else "Or paste this code into your signup screen."
+        ),
+        reminder="Next time, sign in with your email and password.",
+    )
+    return await _send_code_email(
+        email,
+        f"Verify your email for {APP_NAME}",
+        body,
+        html=html,
+        session=session,
+        idempotency_key=idempotency_key,
     )
