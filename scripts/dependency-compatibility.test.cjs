@@ -61,7 +61,7 @@ test('the installed Expo Router parses repeated and encoded query parameters', (
 test('the SVG selector engine can traverse elements using the patched domutils', () => {
   const svgRequire = createRequire(require.resolve('react-native-svg'));
   const selectorRequire = createRequire(svgRequire.resolve('css-select'));
-  const { selectAll } = svgRequire('css-select');
+  const selectAll = svgRequire('css-select').default;
   const { Element } = selectorRequire('domhandler');
   const path = new Element('path', { class: 'court' });
   const svg = new Element('svg', {}, [path]);

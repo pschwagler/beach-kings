@@ -5,7 +5,7 @@ module.exports = {
   maxWorkers: 3,
   setupFilesAfterEnv: ['./jest.setup.js'],
   transformIgnorePatterns: [
-    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|standard-navigation|@sentry/|native-base|react-native-svg|domutils|domhandler|domelementtype|dom-serializer|entities|nativewind|supercluster|kdbush|query-string|decode-uri-component|filter-obj|split-on-first)',
+    'node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|standard-navigation|@sentry/|native-base|react-native-svg|css-select|css-what|boolbase|nth-check|domutils|domhandler|domelementtype|dom-serializer|entities|nativewind|supercluster|kdbush|query-string|decode-uri-component|filter-obj|split-on-first)',
   ],
   moduleNameMapper: {
     // Stub CSS files so they don't blow up the test runner
