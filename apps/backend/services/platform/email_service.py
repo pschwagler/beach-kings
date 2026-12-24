@@ -1,6 +1,5 @@
 """Email service using Resend for transactional notifications."""
 
-from html import escape
 import os
 import logging
 from typing import Optional
@@ -11,6 +10,7 @@ from dotenv import load_dotenv
 from backend.services import settings_service
 from backend.services.auth.auth_service import DEPLOYED_ENVIRONMENTS
 from backend.utils.constants import APP_NAME
+from backend.services.platform.auth_email import verification_html
 
 # Load environment variables
 load_dotenv()
@@ -276,7 +276,16 @@ async def send_verification_code_email(
         "If you did not request this code, you can safely ignore this email.\n"
     )
     return await _send_code_email(
-        email, subject, body, session=session, idempotency_key=idempotency_key
+        email,
+        subject,
+        body,
+        session=session,
+        idempotency_key=idempotency_key,
+        html=verification_html(
+            code,
+            title="Verify your email",
+            instruction="Enter this code in Beach League to verify your email.",
+        ),
     )
 
 
@@ -328,6 +337,14 @@ async def send_signin_link_email(
         email,
         f"Your {APP_NAME} sign-in link and code",
         body,
+        html=verification_html(
+            code,
+            title="Sign in to Beach League",
+            instruction="Open this link in the browser where you started.",
+            url=url,
+            action="Sign in",
+            fallback="Or paste this code into your sign-in screen.",
+        ),
         session=session,
         idempotency_key=idempotency_key,
     )
@@ -353,18 +370,23 @@ async def send_signup_link_email(
         "Next time, sign in with your email and password.\n\n"
         "If you didn’t start this signup, ignore this email. Never share your link or code."
     )
-    html = f"""
-    <div style="max-width:460px;margin:auto;padding:24px;font:16px/1.5 Arial,sans-serif;color:#143243">
-      <strong style="color:#07675e">{escape(APP_NAME)}</strong>
-      <h1 style="font-size:24px">Verify your email</h1>
-      <p>Finish creating your account {where}.</p>
-      <a href="{escape(url)}" style="display:inline-block;background:#07675e;color:white;padding:14px 24px;border-radius:10px;font-weight:bold;text-decoration:none">Verify my email</a>
-      <p>Or enter this code where you started signup</p>
-      <strong style="font-size:26px;letter-spacing:5px">{escape(code)}</strong>
-      <p>Use either option once within 10 minutes. Only the newest email works.</p>
-      <p>Next time, sign in with your email and password.</p>
-      <p style="font-size:14px">If you didn’t start this signup, ignore this email. Never share your link or code.</p>
-    </div>"""
+    html = verification_html(
+        code,
+        title="Verify your email",
+        instruction=(
+            "Finish signing up on the device where you started."
+            if client == "app"
+            else "Finish signing up in the browser where you started."
+        ),
+        url=url,
+        action="Verify my email",
+        fallback=(
+            "Or paste this code into the app."
+            if client == "app"
+            else "Or paste this code into your signup screen."
+        ),
+        reminder="Next time, sign in with your email and password.",
+    )
     return await _send_code_email(
         email,
         f"Verify your email for {APP_NAME}",

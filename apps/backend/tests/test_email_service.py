@@ -353,3 +353,35 @@ async def test_production_verification_requires_active_provider(monkeypatch, ena
     monkeypatch.setattr(email_service, "send_email_request", send)
     assert not await email_service.send_verification_code_email("player@example.com", "123456")
     send.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["app", "web", "signin", "code"])
+async def test_verification_email_has_branded_html_and_plain_text(monkeypatch, kind):
+    monkeypatch.setenv("FRONTEND_URL", "https://example.com")
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "_send_code_email", send)
+    address, proof, code = "player@example.com", "a" * 43, "012345"
+    if kind == "code":
+        await email_service.send_verification_code_email(address, code)
+    elif kind == "signin":
+        await email_service.send_signin_link_email(
+            address, proof, code, session=None, idempotency_key="test"
+        )
+    else:
+        await email_service.send_signup_link_email(
+            address, kind, proof, code, session=None, idempotency_key="test"
+        )
+
+    text = send.await_args.args[2]
+    html = send.await_args.kwargs["html"]
+    assert 'src="https://example.com/brand/lockup-on-dark-640.png"' in html
+    assert 'alt="Beach League"' in html
+    assert code in text and html.count(code) == 1
+    if kind == "code":
+        assert "href=" not in html and "/email-confirm" not in text
+    else:
+        prefix = "" if kind == "signin" else f"{kind}."
+        link = f"https://example.com/email-confirm#{prefix}{proof}"
+        assert link in text and f'href="{link}"' in html
+        assert html.index("</a>") < html.index(code)

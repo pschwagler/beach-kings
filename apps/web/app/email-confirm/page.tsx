@@ -54,7 +54,7 @@ export default function EmailConfirm() {
         {appLink ? <>
           <p className="invite-page__description">Finish verifying your email in the app where you signed up.</p>
           <a className="button btn-primary invite-page__cta" href={appLink}>Open Beach League</a>
-          <p className="invite-page__cta-hint">On another device? Enter the code from the email in the app.</p>
+          <p className="invite-page__cta-hint">On another device? In your email, copy the six-digit code below the button. Paste it into the Beach League app.</p>
         </> : isInitializing || busy ? <p role="status">Please wait…</p> : isAuthenticated ?
           <Link href={pending?.destination || '/home'}>Continue with your current account</Link> :
           pending ? <>
