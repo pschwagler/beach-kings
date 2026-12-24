@@ -57,3 +57,26 @@ test('the installed Expo Router parses repeated and encoded query parameters', (
   assert.equal(state.routes[0].name, 'Session');
   assert.deepEqual(state.routes[0].params, { id: '42', tab: 'games', tag: ['one', 'two'], label: 'Beach League' });
 });
+
+test('the SVG selector engine can traverse elements using the patched domutils', () => {
+  const svgRequire = createRequire(require.resolve('react-native-svg'));
+  const selectorRequire = createRequire(svgRequire.resolve('css-select'));
+  const { selectAll } = svgRequire('css-select');
+  const { Element } = selectorRequire('domhandler');
+  const path = new Element('path', { class: 'court' });
+  const svg = new Element('svg', {}, [path]);
+  path.parent = svg;
+  assert.deepEqual(selectAll('svg > path.court', [svg]), [path]);
+});
+
+test('web and Jest DOM environments parse and serialize with the patched parse5', () => {
+  const web = createRequire(require.resolve('../apps/web/package.json'));
+  const jest = createRequire(require.resolve('jest-environment-jsdom'));
+  for (const load of [web, jest]) {
+    const { JSDOM } = load('jsdom');
+    const dom = new JSDOM('<p>Beach &amp; 🏐</p>');
+    assert.equal(dom.window.document.querySelector('p').textContent, 'Beach & 🏐');
+    assert.match(dom.serialize(), /Beach &amp; 🏐/);
+    dom.window.close();
+  }
+});

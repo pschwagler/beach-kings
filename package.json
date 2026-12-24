@@ -43,10 +43,12 @@
     "@expo/fingerprint": {
       "minimatch": "^11.0.1"
     },
-    "query-string": "$query-string"
+    "query-string": "$query-string",
+    "domutils": "4.1.2",
+    "parse5": "8.1.1"
   },
   "dependencies": {
-    "expo": "~58.1.4",
+    "expo": "~58.1.5",
     "patch-package": "^8.0.1",
     "query-string": "10.0.0",
     "react": "19.3.0",
