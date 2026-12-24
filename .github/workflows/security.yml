@@ -36,7 +36,24 @@ jobs:
       - run: python scripts/check_runtime_lock.py
       - run: python -m pip install pip-audit
       - name: Audit the pinned production Python graph
-        run: python -m pip_audit --no-deps --disable-pip -r requirements-runtime.lock
+        run: |
+          audit=(python -m pip_audit --no-deps --disable-pip -r requirements-runtime.lock)
+          # Only the extension excluded by Dockerfile.backend is affected.
+          # Fail closed on a fix, a changed pin, another finding, or expiry.
+          report="$RUNNER_TEMP/runtime-audit.json"
+          if ! "${audit[@]}" --format json --output "$report"; then
+            if [[ $(date -u +%F) < 2027-01-12 ]] && jq -e '
+              [.dependencies[] | . as $pkg | .vulns[] |
+                [$pkg.name, $pkg.version, .id, .fix_versions]]
+              == [["pillow", "13.0.0", "CVE-2026-137940", []]]
+            ' "$report"; then
+              echo "::warning::CVE-2026-137940 mitigated by removing PIL._imagingmath. Exception expires 2027-01-12 UTC."
+              "${audit[@]}" --ignore-vuln CVE-2026-137940
+            else
+              "${audit[@]}"
+              exit 1
+            fi
+          fi
 
   containers:
     runs-on: ubuntu-latest
@@ -51,6 +68,23 @@ jobs:
           ref: ${{ inputs.ref || github.sha }}
       - name: Build production image
         run: docker build --pull -f Dockerfile.${{ matrix.service }} -t beach-kings/${{ matrix.service }}:security .
+      - name: Verify Pillow mitigation and supported upload decoders
+        if: matrix.service == 'backend'
+        run: |
+          docker run --rm -i --entrypoint python beach-kings/backend:security - <<'PY'
+          from importlib.util import find_spec
+          from io import BytesIO
+          from PIL import Image, __version__
+          from backend.utils.upload_image import open_upload_image
+
+          if __version__ == "13.0.0" and find_spec("PIL._imagingmath") is not None:
+              raise SystemExit("Vulnerable Pillow extension present")
+          for fmt in ("JPEG", "PNG", "WEBP", "HEIF"):
+              data = BytesIO()
+              Image.new("RGB", (16, 12)).save(data, format=fmt)
+              with open_upload_image(data.getvalue()) as image:
+                  image.load()
+          PY
       - name: Block fixable high and critical image vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
