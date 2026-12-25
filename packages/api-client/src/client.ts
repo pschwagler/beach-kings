@@ -14,6 +14,8 @@ const REFRESH_TOKEN_KEY = 'beach_refresh_token';
 // Public endpoints that should never trigger token refresh
 const PUBLIC_AUTH_ENDPOINTS = [
   '/api/auth/login',
+  '/api/auth/passwordless/request',
+  '/api/auth/passwordless/verify',
   '/api/auth/signup',
   '/api/auth/refresh',
   '/api/auth/send-verification',

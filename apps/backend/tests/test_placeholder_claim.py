@@ -1026,3 +1026,27 @@ class TestClaimEdgeCases:
         )
         sps = sp_result.scalars().all()
         assert len(sps) == 1
+
+
+@pytest.mark.asyncio
+async def test_invite_progress_is_deduplicated_and_never_claims(
+    db_session, placeholder_with_invite, claiming_user
+):
+    token = placeholder_with_invite.invite_token
+    observe = placeholder_service.record_invite_progress
+    await observe(db_session, token, "opened", "web", None)
+    invite = await db_session.scalar(
+        select(PlayerInvite).where(PlayerInvite.invite_token == token)
+    )
+    opened = invite.opened_at
+    assert opened and invite.opened_on == "web"
+    await observe(db_session, token, "opened", "app", None)
+    await observe(db_session, token, "started", "app", None)
+    await observe(db_session, token, "email_verified", "app", None)
+    await db_session.refresh(invite)
+    assert invite.opened_at == opened and invite.opened_on == "web"
+    assert invite.auth_started_at and not invite.authenticated_at
+    await observe(db_session, token, "email_verified", "app", claiming_user)
+    await db_session.refresh(invite)
+    assert invite.authenticated_at and invite.email_verified_at
+    assert invite.status == "pending" and invite.claimed_at is None

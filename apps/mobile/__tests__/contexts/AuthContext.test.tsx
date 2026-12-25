@@ -67,6 +67,9 @@ jest.mock('@/lib/api', () => ({
     getMe: jest.fn(),
     getCurrentUserPlayer: jest.fn(),
     login: jest.fn(),
+    recordInviteProgress: jest.fn(),
+    requestEmailLogin: jest.fn(),
+    verifyEmailLogin: jest.fn(),
     sendVerification: jest.fn(),
     smsLogin: jest.fn(),
     signup: jest.fn(),
@@ -1329,6 +1332,24 @@ describe('AuthProvider — route guard', () => {
     });
 
     expect(mockRouterReplace).not.toHaveBeenCalledWith('/(auth)/onboarding');
+  });
+
+  it('keeps the invite through a passwordless resend, then retires the binding', async () => {
+    mockSegments.push('(stack)', 'invite', '[token]');
+    jest.mocked(api.requestEmailLogin).mockResolvedValueOnce({ browser_key: 'a'.repeat(43) })
+      .mockResolvedValueOnce({ browser_key: 'b'.repeat(43) });
+    jest.mocked(api.verifyEmailLogin).mockResolvedValue(mockAuthResponse);
+    const { result } = renderHook(() => useAuth(), { wrapper });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.startInviteAuth('test-invite', 'login'));
+    mockSegments.splice(0, mockSegments.length, '(auth)', 'verify');
+    await act(async () => result.current.requestEmailLogin('court@example.com'));
+    await act(async () => result.current.requestEmailLogin('court@example.com'));
+    await act(async () => result.current.verifyEmailLogin('123456'));
+    expect(api.verifyEmailLogin).toHaveBeenCalledWith('court@example.com', '123456', 'b'.repeat(43));
+    expect(api.recordInviteProgress).toHaveBeenCalledWith('test-invite', 'email_verified');
+    expect(result.current.pendingLoginEmail).toBeNull();
+    expect(mockRouterReplace).toHaveBeenCalledWith('/(stack)/invite/test-invite');
   });
 
   it('returns a newly verified player to their invite before onboarding', async () => {

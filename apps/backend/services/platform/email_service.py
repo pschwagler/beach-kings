@@ -319,15 +319,23 @@ async def send_password_reset_code_email(
 
 
 async def send_signin_link_email(
-    email: str, link: str, code: str, *, session: AsyncSession, idempotency_key: str
+    email: str,
+    link: str,
+    code: str,
+    *,
+    session: AsyncSession,
+    idempotency_key: str,
+    app: bool = False,
 ) -> bool:
     """The fragment stays out of HTTP access logs and preview requests."""
     from backend.utils.frontend_url import get_frontend_base_url
 
-    url = f"{get_frontend_base_url()}/email-confirm#{link}"
+    target = "the Beach League app" if app else "the browser where you started"
+    prefix = "login." if app else ""
+    url = f"{get_frontend_base_url()}/email-confirm#{prefix}{link}"
     body = (
         f"Continue to {APP_NAME}\n\n"
-        f"Open this link in the browser where you started:\n{url}\n\n"
+        f"Open this link in {target}:\n{url}\n\n"
         f"On another device or browser? Enter this code on the original screen:\n{code}\n\n"
         "The link and code expire in 10 minutes. Only the latest email works. "
         "Use either once. Never share them.\n"
@@ -340,7 +348,7 @@ async def send_signin_link_email(
         html=verification_html(
             code,
             title="Sign in to Beach League",
-            instruction="Open this link in the browser where you started.",
+            instruction=f"Open this link in {target}.",
             url=url,
             action="Sign in",
             fallback="Or paste this code into your sign-in screen.",

@@ -92,3 +92,26 @@ async def test_unknown_login_and_resend(db_session):
     await db.commit()
     with pytest.raises(HTTPException):
         await pw.consume(db, EMAIL, finish(row.code, "b" * 43))
+
+
+async def test_app_login_delivery_is_device_bound(db_session, monkeypatch):
+    db = db_session
+    await pw.issue(db, EMAIL, signup(), KEY)
+    account, _ = await pw.consume(db, EMAIL, finish((await current(db)).code))
+    await pw.issue(db, EMAIL, pw.Start(email=EMAIL, client="app"), KEY)
+    row = await current(db)
+    send = AsyncMock(return_value=True)
+    monkeypatch.setattr(email_service, "_send_code_email", send)
+    job = await db.scalar(
+        select(AuthDeliveryJob).where(AuthDeliveryJob.verification_code_id == row.id)
+    )
+    assert await auth_delivery_worker.process_job(db, job) == "delivered"
+    link = "/email-confirm#login." + row.signin_state["link"]
+    for content in [send.await_args.args[2], send.await_args.kwargs["html"]]:
+        assert link in content and row.code in content and KEY not in content
+    with pytest.raises(HTTPException):
+        await pw.consume(db, EMAIL, finish(row.signin_state["link"], "b" * 43))
+    user, new = await pw.consume(db, EMAIL, finish(row.signin_state["link"]))
+    assert user["id"] == account["id"] and not new
+    with pytest.raises(HTTPException):
+        await pw.consume(db, EMAIL, finish(row.code))

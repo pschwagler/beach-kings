@@ -1,8 +1,8 @@
 # App Store Connect privacy answers
 
 > Source: `privacy-inventory.md`
-> Updated: 2026-11-22
-> Apply to: the reviewed iOS 1.1.0 release candidate
+> Updated: 2026-12-25
+> Apply to: the iOS 1.4.0 release candidate
 
 This is the copy-ready worksheet for App Store Connect. The Account Holder,
 Admin, or App Manager must compare it with the exact release candidate and
@@ -18,8 +18,9 @@ Xcode aggregate privacy report before publishing the answers.
 
 ## Data-type answers
 
-Select the following data types. For every row choose **App Functionality** as
-the purpose, **Yes** for linked to the user's identity, and **No** for tracking.
+Use **Analytics** for Product Interaction and **App Functionality** for
+the remaining rows. Choose **Yes** for linked to the user's identity and
+**No** for tracking on every row.
 
 | Category | Data type | Beach League basis |
 | --- | --- | --- |
@@ -35,6 +36,7 @@ the purpose, **Yes** for linked to the user's identity, and **No** for tracking.
 | User Content | Other User Content | Reviews, captions, reports, appeals, profile fields, suggestions, notes, and scoresheet correction instructions |
 | Identifiers | User ID | Internal account/player IDs and federated-login subject identifiers |
 | Identifiers | Device ID | Random installation identifier and Expo push token |
+| Usage Data | Product Interaction | Invite opening, sign-in and verification milestones, and invite claims |
 | Diagnostics | Other Diagnostic Data | Sanitized operational request, security, and error logs |
 
 ## Do not select for the current binary
@@ -45,7 +47,7 @@ the purpose, **Yes** for linked to the user's identity, and **No** for tracking.
 - Contacts, Physical Address, Health, Fitness, Financial Info, Purchases,
   Browsing History, Search History, Audio Data, Environment Scanning, Hands, or
   Head: the current app does not collect them.
-- Product Interaction, Advertising Data, or Other Usage Data: no product
+- Advertising Data or Other Usage Data: no product
   analytics or advertising SDK is installed and Beach League does not retain a
   behavioral event stream.
 - Performance Data: performance tracing is disabled. Revisit this answer if

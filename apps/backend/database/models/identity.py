@@ -232,6 +232,11 @@ class PlayerInvite(Base):
     claimed_by_user_id = Column(
         Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    opened_at = Column(DateTime(timezone=True))
+    opened_on = Column(String(8))
+    auth_started_at = Column(DateTime(timezone=True))
+    authenticated_at = Column(DateTime(timezone=True))
+    email_verified_at = Column(DateTime(timezone=True))
     claimed_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 

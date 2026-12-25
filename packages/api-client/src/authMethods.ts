@@ -163,6 +163,20 @@ export function createAuthMethods(api: AxiosInstance) {
     /**
      * Verify email with the 6-digit OTP code.
      */
+    async requestEmailLogin(email: string) {
+      const response = await api.post<{ browser_key: string }>('/api/auth/passwordless/request', {
+        email, client: 'app',
+      });
+      return response.data;
+    },
+
+    async verifyEmailLogin(email: string, proof: string, browserKey: string) {
+      const response = await api.post<AuthResponse>('/api/auth/passwordless/verify', {
+        email, proof, browser_key: browserKey,
+      });
+      return response.data;
+    },
+
     async verifyEmail(email: string, code: string, browserKey?: string) {
       const response = await api.post('/api/auth/verify-email', {
         ...(browserKey ? { browser_key: browserKey } : {}),

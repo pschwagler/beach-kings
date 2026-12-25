@@ -13,6 +13,7 @@ export default function EmailConfirm() {
   const router = useRouter();
   const [pending, setPending] = useState<PendingEmail | null>(null);
   const [proof, setProof] = useState('');
+  const [appLogin, setAppLogin] = useState(false);
   const [appLink, setAppLink] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,11 +21,13 @@ export default function EmailConfirm() {
     const fragment = window.location.hash.slice(1);
     if (!fragment) return;
     window.history.replaceState(window.history.state, '', window.location.pathname);
-    const match = /^(?:(web|app)\.)?([A-Za-z0-9_-]{43})$/.exec(fragment);
+    const match = /^(?:(web|app|login)\.)?([A-Za-z0-9_-]{43})$/.exec(fragment);
     if (!match) return;
     const [, client, token] = match;
-    if (client === 'app') {
-      setAppLink(`beach-league://verify?signupLink=${token}`);
+    if (client === 'app' || client === 'login') {
+      setAppLogin(client === 'login');
+      const param = client === 'login' ? 'loginLink' : 'signupLink';
+      setAppLink(`beach-league://verify?${param}=${token}`);
       return;
     }
     const saved = readPending();
@@ -52,7 +55,7 @@ export default function EmailConfirm() {
       <section className="invite-page__card">
         <h1 className="invite-page__heading">Continue to Beach League</h1>
         {appLink ? <>
-          <p className="invite-page__description">Finish verifying your email in the app where you signed up.</p>
+          <p className="invite-page__description">{appLogin ? 'Finish signing in on the device where you requested this email.' : 'Finish verifying your email in the app where you signed up.'}</p>
           <a className="button btn-primary invite-page__cta" href={appLink}>Open Beach League</a>
           <p className="invite-page__cta-hint">On another device? In your email, copy the six-digit code below the button. Paste it into the Beach League app.</p>
         </> : isInitializing || busy ? <p role="status">Please wait…</p> : isAuthenticated ?

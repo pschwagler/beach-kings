@@ -31,12 +31,14 @@ jest.mock('expo-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => children,
 }));
 
+const mockRequestEmailLogin = jest.fn();
 const mockLogin = jest.fn();
 const mockLoginWithGoogle = jest.fn();
 const mockLoginWithApple = jest.fn();
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     login: mockLogin,
+    requestEmailLogin: mockRequestEmailLogin,
     loginWithGoogle: mockLoginWithGoogle,
     loginWithApple: mockLoginWithApple,
   }),
@@ -74,6 +76,17 @@ describe('LoginScreen', () => {
     const { getByPlaceholderText } = render(<LoginScreen />);
     expect(getByPlaceholderText('Email')).toBeTruthy();
     expect(getByPlaceholderText('Password')).toBeTruthy();
+  });
+
+  it('requests a link without a password and keeps the email out of navigation', async () => {
+    const screen = render(<LoginScreen />);
+    fireEvent.changeText(screen.getByPlaceholderText('Email'), ' court@example.com ');
+    fireEvent.press(screen.getByLabelText('Use an email link or code'));
+    expect(screen.queryByPlaceholderText('Password')).toBeNull();
+    fireEvent.press(screen.getByLabelText('Send sign-in link'));
+    await waitFor(() => expect(mockRequestEmailLogin).toHaveBeenCalledWith('court@example.com'));
+    expect(mockPush).toHaveBeenCalledWith({ pathname: '/(auth)/verify', params: { intent: 'login' } });
+    expect(mockLogin).not.toHaveBeenCalled();
   });
 
   it('offers phone login and can return to the email form', () => {

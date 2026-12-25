@@ -33,10 +33,12 @@ jest.mock('@/contexts/ThemeContext', () => ({
   useTheme: () => ({ isDark: false }),
 }));
 
+const mockRecordProgress = jest.fn();
 const mockGetInviteDetails = jest.fn();
 const mockClaimInvite = jest.fn();
 jest.mock('@/lib/api', () => ({
   api: {
+    recordInviteProgress: (...args: unknown[]) => mockRecordProgress(...args),
     getInviteDetails: (...args: unknown[]) => mockGetInviteDetails(...args),
     claimInvite: (...args: unknown[]) => mockClaimInvite(...args),
   },
@@ -190,6 +192,20 @@ describe('InviteClaimScreen', () => {
     await waitFor(() => {
       expect(hapticSuccess).toHaveBeenCalled();
     });
+  });
+
+  it('shows a route to the claimed games even when analytics fails', async () => {
+    mockRecordProgress.mockRejectedValueOnce(new Error('Offline'));
+    mockGetInviteDetails.mockResolvedValueOnce(baseInvite).mockResolvedValue({
+      ...baseInvite, status: 'claimed', match_count: 0,
+    });
+    mockClaimInvite.mockResolvedValueOnce({ success: true });
+    const screen = render(<InviteClaimScreen />);
+    await waitFor(() => expect(mockRecordProgress).toHaveBeenCalledWith('abc123', 'opened'));
+    fireEvent.press(screen.getByLabelText('Claim My Games'));
+    await waitFor(() => expect(mockGetInviteDetails).toHaveBeenCalledTimes(2));
+    fireEvent.press(await screen.findByLabelText('View My Games'));
+    expect(mockReplace).toHaveBeenCalledWith('/(stack)/my-games');
   });
 
   // ── Success state ─────────────────────────────────────────────────────────

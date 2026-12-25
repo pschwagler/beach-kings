@@ -92,8 +92,8 @@ describe('iOS release preflight', () => {
           appStoreUrl: 'https://apps.apple.com/app/id6801891670',
           bundleIdentifier: 'com.beachleague.app',
           deviceFamily: 'iPhone',
-          privacyCollectedDataTypeCount: 13,
-          version: '1.3.0 (1)',
+          privacyCollectedDataTypeCount: 14,
+          version: '1.4.0 (1)',
           webOrigin: 'https://beachleaguevb.com',
         }),
       );
@@ -160,7 +160,7 @@ describe('iOS release preflight', () => {
 
     it('accepts the approved collected-data and required-reason declarations', () => {
       expect(verifyPrivacyManifest(readManifest())).toEqual({
-        collectedDataTypeCount: 13,
+        collectedDataTypeCount: 14,
         requiredReasonCategoryCount: 4,
         tracking: false,
       });

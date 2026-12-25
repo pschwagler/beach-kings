@@ -1,7 +1,8 @@
 """Player list, create, data, placeholder, and invite route handlers."""
 
 import logging
-from typing import Any, Optional, List
+from typing import Any, Optional, List, Literal
+from pydantic import BaseModel, Field
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
@@ -304,6 +305,31 @@ async def get_player_invite_url(
 
 
 # --- Invite Claim endpoints ---
+
+
+class InviteProgress(BaseModel):
+    token: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    stage: Literal["opened", "started", "authenticated", "email_verified"]
+    platform: Literal["web", "app"]
+
+
+@router.post("/api/invites/progress", status_code=204)
+@limiter.limit("60/minute")
+async def record_invite_progress(
+    request: Request,
+    body: InviteProgress,
+    session: AsyncSession = Depends(get_db_session),
+    viewer: dict | None = Depends(get_current_user_optional),
+):
+    """Accept best-effort observations. Only a claim transaction can count a claim."""
+    if body.stage in ("authenticated", "email_verified") and not (
+        viewer and viewer.get("is_verified")
+    ):
+        raise HTTPException(status_code=403, detail="Verified account required")
+    await placeholder_service.record_invite_progress(
+        session, body.token, body.stage, body.platform, viewer["id"] if viewer else None
+    )
+    return Response(status_code=204)
 
 
 @router.get("/api/invites/{token}", response_model=InviteDetailsResponse)

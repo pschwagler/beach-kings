@@ -15,6 +15,7 @@ from typing import Optional
 from backend.services.players.gender_inference import infer_gender_from_name
 
 from backend.utils.constants import APP_NAME
+from backend.utils.datetime_utils import utcnow
 from backend.utils.frontend_url import build_invite_url
 from backend.utils.slugify import slugify
 
@@ -506,6 +507,47 @@ async def get_invite_url_by_player_id(
     return InviteUrlResponse(invite_url=invite_url)
 
 
+async def record_invite_progress(
+    session: AsyncSession, token: str, stage: str, platform: str, user_id: int | None
+) -> None:
+    """Record each milestone once, even if the original tab and app both report it."""
+    now = utcnow()
+    values = {
+        "opened_at": func.coalesce(PlayerInvite.opened_at, now),
+        "opened_on": func.coalesce(PlayerInvite.opened_on, platform),
+    }
+    if stage != "opened":
+        values["auth_started_at"] = func.coalesce(PlayerInvite.auth_started_at, now)
+    eligible = PlayerInvite.status == InviteStatus.PENDING.value
+    if stage in ("authenticated", "email_verified"):
+        if user_id is None:
+            return
+        # A fast auto-claim may commit before the client observation arrives.
+        eligible = or_(
+            eligible,
+            and_(
+                PlayerInvite.claimed_by_user_id == user_id,
+                PlayerInvite.claimed_at >= now - timedelta(minutes=1),
+            ),
+        )
+        values["authenticated_at"] = func.coalesce(PlayerInvite.authenticated_at, now)
+        if stage == "email_verified":
+            values["email_verified_at"] = func.coalesce(PlayerInvite.email_verified_at, now)
+    milestone = {
+        "opened": PlayerInvite.opened_at,
+        "started": PlayerInvite.auth_started_at,
+        "authenticated": PlayerInvite.authenticated_at,
+        "email_verified": PlayerInvite.email_verified_at,
+    }[stage]
+    await session.execute(
+        update(PlayerInvite)
+        .where(PlayerInvite.invite_token == token, eligible, milestone.is_(None))
+        .values(**values)
+        .execution_options(synchronize_session=False)
+    )
+    await session.commit()
+
+
 async def get_invite_details(
     session: AsyncSession,
     token: str,
@@ -865,7 +907,6 @@ async def claim_invite(
     from backend.services import data_service, notification_service
     from backend.services.stats.stats_calc_data import lock_stats_player_references
     from backend.services.stats.stats_queue import get_stats_queue
-    from backend.utils.datetime_utils import utcnow
 
     # Serialize changes to player identity with stats rebuilds and other claims.
     # Two teammates claiming together must see each other's updated ranked state.
