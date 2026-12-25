@@ -73,6 +73,13 @@ owner records an explicit go decision.
 
 ### IOS-003 — Reproducible signed production build
 
+For iOS 1.4.0 use `--profile ios-store` for the build and `--profile production`
+for submission. The store profile inherits production signing, endpoints and
+archive settings. Only the remote variable set comes from preview. Before
+building, compare the public Google client IDs with production, verify the
+resolved API and web hosts, and confirm the variable set excludes crash
+reporting credentials and DSNs. Stop if those checks fail.
+
 - [ ] Establish protected account access, and keep signing credentials and
   provider secrets out of the repository.
 - [ ] Configure production public values and protected secrets in EAS/GitHub;
