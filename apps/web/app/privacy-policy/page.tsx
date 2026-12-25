@@ -23,7 +23,7 @@ export default function PrivacyPolicyPageRoute() {
             Privacy Policy
           </h1>
           <p className="legal-page-date">
-            <strong>Last updated:</strong> November 27, 2026
+            <strong>Last updated:</strong> December 25, 2026
           </p>
         </div>
         
@@ -55,6 +55,7 @@ export default function PrivacyPolicyPageRoute() {
             <li><strong>Operational Log Data:</strong> IP address, access time, requested route, response status, and sanitized error category</li>
             <li><strong>Authentication Data:</strong> Session tokens, refresh tokens, and login timestamps</li>
             <li><strong>Notification Data:</strong> A random app-installation identifier, Expo push token, and your notification preferences when you enable mobile notifications</li>
+            <li><strong>Player invitations:</strong> We record whether an invite first opened on the web or in the app and when someone opened it, started or completed sign-in, verified an email, or claimed games. We keep these milestones with the invitation and use aggregate counts to find where players have trouble joining.</li>
             <li><strong>Crash Diagnostics:</strong> When mobile crash reporting is enabled, an internal account identifier, app version, route, device and operating-system class, error type, and stack trace. We exclude contact information, message and review content, precise location, photo URLs, request and response bodies, tokens, cookies, screenshots, and session replay.</li>
           </ul>
           <p>Beach League does not currently use an advertising identifier, advertising SDK, or product-analytics SDK, and does not build a behavioral profile from app taps or page views.</p>

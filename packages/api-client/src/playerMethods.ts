@@ -150,9 +150,11 @@ export function createPlayerMethods(api: AxiosInstance) {
     // Invites
     // -----------------------------------------------------------------------
 
-    /**
-     * Get public-facing details for an invite token (no auth required).
-     */
+    async recordInviteProgress(token: string, stage: 'opened' | 'started' | 'authenticated' | 'email_verified') {
+      await api.post('/api/invites/progress', { token, stage, platform: 'app' });
+    },
+
+    /** Public preview of an invite. */
     async getInviteDetails(token: string) {
       const response = await api.get(
         `/api/invites/${encodeURIComponent(token)}`,

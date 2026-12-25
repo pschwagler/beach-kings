@@ -3,6 +3,7 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import api, { setAuthTokens, clearAuthTokens, getStoredTokens, logout as logoutApi, getCurrentUserPlayer, cancelAccountDeletion as cancelDeletionApi } from '../services/api';
+import { recordInviteProgress } from '../services/endpoints/invites';
 import { clearPending, invitePath, type PendingEmail } from '../services/passwordless';
 import type { User, Player } from '../types';
 
@@ -139,9 +140,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [fetchCurrentUser]);
 
   const handleAuthSuccess = useCallback(
-    async (authResponse: AuthResponse) => {
+    async (authResponse: AuthResponse, destination = window.location.pathname, emailVerified = false) => {
       setSessionExpired(false);
       setAuthTokens(authResponse.access_token, authResponse.refresh_token);
+      if (invitePath(destination)) {
+        void recordInviteProgress(destination.split('/')[2], emailVerified ? 'email_verified' : 'authenticated');
+      }
       await fetchCurrentUser();
       // Return profile_complete flag for use in components
       return authResponse.profile_complete !== false;
@@ -174,7 +178,7 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
           email: pending.email, browser_key: pending.browser_key, proof,
         });
     if (getStoredTokens().accessToken) throw new Error('Account changed');
-    await handleAuthSuccess(data);
+    await handleAuthSuccess(data, pending.destination, true);
     const destination = await finishSignup(data, pending.destination);
     if (destination !== pending.destination) {
       // A link often opens in a second tab. Keep the original invite in sync.

@@ -16,6 +16,8 @@ import * as Notifications from 'expo-notifications';
 import { useRouter, useRootNavigationState, useSegments } from 'expo-router';
 import { api } from '@/lib/api';
 import { routes } from '@/lib/navigation';
+import { recordInviteProgress } from '@/features/player-invites/queries';
+import { usePendingEmail } from '@/features/auth/usePendingEmail';
 import SessionRestoreNotice from '@/features/auth/SessionRestoreNotice';
 // Import the leaf query module directly. The player feature barrel exports
 // mutations that consume AuthContext, so importing the barrel here creates a
@@ -104,6 +106,10 @@ interface CoreAuthContextValue extends AuthState {
     readonly eligibilityToken?: string;
   }) => Promise<void>;
   readonly verifyPhone: (phoneNumber: string, code: string) => Promise<void>;
+  readonly resendSignupEmail: (email: string) => Promise<void>;
+  readonly pendingLoginEmail: string | null;
+  readonly requestEmailLogin: (email: string) => Promise<void>;
+  readonly verifyEmailLogin: (proof: string) => Promise<void>;
   readonly pendingSignupEmail: string | null;
   readonly verifyEmail: (email: string, code: string) => Promise<void>;
   readonly logout: () => Promise<void>;
@@ -258,7 +264,9 @@ export default function AuthProvider({
     profileComplete: false,
     isNewUser: false,
   });
-  const [pendingSignup, setPendingSignup] = useState<{ email: string; key: string } | null>(null);
+  const { pending, remember } = usePendingEmail();
+  const pendingSignup = pending?.intent === 'signup' ? pending : null;
+  const pendingLogin = pending?.intent === 'login' ? pending : null;
   const [restoreAttempt, setRestoreAttempt] = useState(0);
   const [restoreFailed, setRestoreFailed] = useState(false);
 
@@ -268,6 +276,7 @@ export default function AuthProvider({
   const segments = useSegments() as string[];
   const inviteReturnToken = useRef<string | null>(null);
   const startInviteAuth = useCallback((token: string, mode: 'signup' | 'login') => {
+    void recordInviteProgress(token, 'started');
     inviteReturnToken.current = token;
     router.replace(mode === 'signup' ? routes.signup() : routes.login());
   }, [router]);
@@ -378,7 +387,7 @@ export default function AuthProvider({
   );
 
   const completeAuthentication = useCallback(
-    async (revision: number, response: AuthResponse): Promise<void> => {
+    async (revision: number, response: AuthResponse, emailVerified = false): Promise<void> => {
       const parsed = parseAuthResponse(response);
       let credentialOwnerRevision: number | null = null;
       const installed = await enqueueTransition(async () => {
@@ -390,7 +399,6 @@ export default function AuthProvider({
         queryClient.clear();
         credentialOwnerRevisionRef.current += 1;
         credentialOwnerRevision = credentialOwnerRevisionRef.current;
-        setPendingSignup(null);
         // In-memory credentials install before native persistence. Bound the
         // latter so a stalled old storage mutation cannot block account B.
         const persistence = api.setAuthTokens(
@@ -443,6 +451,10 @@ export default function AuthProvider({
 
       await enqueueTransition(async () => {
         if (!isCurrentOperation(revision)) return;
+        if (inviteReturnToken.current && identity.is_verified) {
+          void recordInviteProgress(inviteReturnToken.current, emailVerified ? 'email_verified' : 'authenticated');
+        }
+        remember(null);
         // Keep the player query populated so the first authenticated screen
         // reads the same snapshot used to decide profile completeness.
         publishState({
@@ -461,6 +473,7 @@ export default function AuthProvider({
       fetchProfileComplete,
       isCurrentOperation,
       publishState,
+      remember,
       queryClient,
     ],
   );
@@ -577,6 +590,7 @@ export default function AuthProvider({
       }
       return index < currentIndex && route.name !== '(auth)' && route.name !== 'index';
     });
+    const inMyGames = segments[0] === '(stack)' && segments[1] === 'my-games';
     const inPublicInvite = inInvite && !hasPrivateInviteHistory;
     const inOnboarding = inAuthGroup && segments[1] === 'onboarding';
     const accountRestricted = state.user?.moderation_status === 'suspended' ||
@@ -614,7 +628,7 @@ export default function AuthProvider({
       state.isAuthenticated &&
       state.isNewUser &&
       !state.profileComplete &&
-      !inOnboarding && !inInvite
+      !inOnboarding && !inInvite && !inMyGames
     ) {
       router.replace(routes.onboarding());
     } else if (
@@ -672,7 +686,7 @@ export default function AuthProvider({
     // The signup call now returns a pending-verification response for the
     // email/phone-only branches; session state is not authenticated yet.
     // The verifyEmail/verifyPhone call is what ultimately authenticates.
-    setPendingSignup(null);
+    remember(null);
     const response = await api.signup({
       ...(!params.phoneNumber && { verification_link: 'app' as const }),
       email: params.email,
@@ -683,9 +697,32 @@ export default function AuthProvider({
       eligibility_token: params.eligibilityToken,
     });
     if (params.email && response.browser_key) {
-      setPendingSignup({ email: params.email, key: response.browser_key });
+      remember({ email: params.email, key: response.browser_key, intent: 'signup', invite: inviteReturnToken.current });
     }
-  }, []);
+  }, [remember]);
+
+  const resendSignupEmail = useCallback(async (email: string) => {
+    await api.sendEmailVerification(email);
+    if (pendingSignup?.email === email) remember(pendingSignup);
+  }, [pendingSignup, remember]);
+
+  const requestEmailLogin = useCallback(async (email: string) => {
+    const response = await api.requestEmailLogin(email);
+    if (stateRef.current.isAuthenticated) return;
+    remember({ email, key: response.browser_key, intent: 'login', invite: inviteReturnToken.current });
+  }, [remember]);
+
+  const verifyEmailLogin = useCallback(async (proof: string) => {
+    if (!pendingLogin || pendingLogin.expires <= Date.now() || stateRef.current.isAuthenticated) {
+      throw new Error('Request a new sign-in email.');
+    }
+    const revision = beginAuthOperation();
+    if (!(await prepareAuthentication(revision))) return;
+    const data = await api.verifyEmailLogin(pendingLogin.email, proof, pendingLogin.key);
+    if (!isCurrentOperation(revision)) return;
+    inviteReturnToken.current = pendingLogin.invite;
+    await completeAuthentication(revision, data, true);
+  }, [beginAuthOperation, completeAuthentication, isCurrentOperation, pendingLogin, prepareAuthentication]);
 
   const loginWithGoogle = useCallback(
     async (idToken: string, eligibilityToken?: string) => {
@@ -731,13 +768,15 @@ export default function AuthProvider({
       const data = isLink
         ? await api.verifyEmail(email, code, key)
         : await api.verifyEmail(email, code);
-      await completeAuthentication(revision, data);
+      if (!isCurrentOperation(revision)) return;
+      if (key && pendingSignup) inviteReturnToken.current = pendingSignup.invite;
+      await completeAuthentication(revision, data, true);
     },
-    [beginAuthOperation, completeAuthentication, prepareAuthentication, pendingSignup],
+    [beginAuthOperation, completeAuthentication, isCurrentOperation, prepareAuthentication, pendingSignup],
   );
 
   const logout = useCallback(async () => {
-    setPendingSignup(null);
+    remember(null);
     inviteReturnToken.current = null;
     if (logoutInFlightRef.current != null) return;
     if (!stateRef.current.isAuthenticated && !stateRef.current.isLoading) return;
@@ -755,7 +794,7 @@ export default function AuthProvider({
         logoutInFlightRef.current = null;
       }
     });
-  }, [beginAuthOperation, commitUnauthenticated]);
+  }, [beginAuthOperation, commitUnauthenticated, remember]);
 
   const rotateSessionTokens = useCallback(
     async (accessToken: string, refreshToken: string): Promise<boolean> => {
@@ -861,6 +900,10 @@ export default function AuthProvider({
     loginWithApple,
     ...developmentAuthExtension,
     verifyPhone,
+    resendSignupEmail,
+    requestEmailLogin,
+    verifyEmailLogin,
+    pendingLoginEmail: pendingLogin?.email ?? null,
     pendingSignupEmail: pendingSignup?.email ?? null,
     verifyEmail,
     logout,

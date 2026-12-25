@@ -62,3 +62,11 @@ export const claimInvite = async (token: string) => {
   const response = await api.post(`/api/invites/${encodeURIComponent(token)}/claim`);
   return response.data;
 };
+
+export async function recordInviteProgress(
+  token: string, stage: 'opened' | 'started' | 'authenticated' | 'email_verified',
+) {
+  try {
+    await api.post('/api/invites/progress', { token, stage, platform: 'web' });
+  } catch { /* Analytics must never block an invite or expose its token in logs. */ }
+}

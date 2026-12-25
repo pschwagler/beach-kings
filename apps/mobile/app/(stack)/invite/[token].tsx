@@ -22,7 +22,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, TopNav, CheckCircleIcon } from '@/components/ui';
 import { useQuery } from '@tanstack/react-query';
-import { playerInviteDetails, useClaimPlayerInvite } from '@/features/player-invites/queries';
+import { playerInviteDetails, useClaimPlayerInvite, recordInviteProgress } from '@/features/player-invites/queries';
 import { getApiResponseErrorMessage } from '@/lib/apiError';
 import { routes } from '@/lib/navigation';
 import { PUBLIC_WEB_ORIGIN } from '@/lib/publicUrls';
@@ -96,16 +96,21 @@ function InviteClaim({ token }: { token: string }): React.ReactNode {
 
   const details = useQuery(playerInviteDetails(token));
   const invite = shouldShowQueryError(details) ? undefined : details.data;
-  const { mutateAsync: claim, isPending: isClaiming, isSuccess: claimed } = useClaimPlayerInvite();
+  const { mutateAsync: claim, isPending: isClaiming, isSuccess: claimed, variables: submitted } = useClaimPlayerInvite();
   const [claimError, setClaimError] = useState('');
   const detailStatus = (details.error as { response?: { status: number } } | null)?.response?.status;
   const missingInvite = !token || detailStatus === 404;
+
+  useEffect(() => {
+    if (invite?.status === 'pending') void recordInviteProgress(token, 'opened');
+  }, [invite?.status, token]);
 
   const handleClaim = useCallback(async () => {
     if (!token || !user || isClaiming) return;
     setClaimError('');
     try {
-      await claim({ token, userId: user.id });
+      // The public preview drops its match count as soon as the claim succeeds.
+      await claim({ token, userId: user.id, hasGames: Boolean(invite?.match_count) });
       void hapticSuccess();
     } catch (err) {
       const status = (err as { response?: { status: number } })?.response?.status;
@@ -115,7 +120,7 @@ function InviteClaim({ token }: { token: string }): React.ReactNode {
       }
       setClaimError(status === 409 ? message : 'Couldn’t claim this invite. Please try again.');
     }
-  }, [claim, details.refetch, isClaiming, token, user]);
+  }, [claim, details, invite?.match_count, isClaiming, token, user]);
 
   const handleContinue = useCallback(async () => {
     try {
@@ -325,12 +330,15 @@ function InviteClaim({ token }: { token: string }): React.ReactNode {
 
             {/* Body */}
             <AppText className="text-body text-muted text-center max-w-[300px]">
-              Your player profile is linked. Your games will appear in your account.
+              {submitted?.hasGames ? 'Your games are now linked to your account.' : 'Your player profile is linked.'}
             </AppText>
 
             {/* CTA */}
             <View className="w-full gap-sm mt-sm">
-              <Button title="Go to Dashboard" onPress={handleGetStarted} />
+              {submitted?.hasGames ? (
+                <Button title="View My Games" onPress={() => router.replace(routes.myGames())} />
+              ) : null}
+              <Button title="Go to Dashboard" variant="ghost" onPress={handleGetStarted} />
             </View>
           </View>
         </ScrollView>

@@ -13,6 +13,7 @@ import Svg, { Path, G } from 'react-native-svg';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter, Link } from 'expo-router';
 import { Controller, useForm } from 'react-hook-form';
+import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useAuth } from '@/contexts/AuthContext';
 import { AppText, Button, Input, TopNav, Divider } from '@/components/ui';
@@ -41,7 +42,8 @@ export default function LoginScreen(): React.ReactNode {
   const [appleAvailable, setAppleAvailable] = useState(false);
   const [phoneLogin, setPhoneLogin] = useState(false);
   const [loginError, setLoginError] = useState('');
-  const { login, loginWithGoogle, loginWithApple } = useAuth();
+  const [byEmail, setByEmail] = useState(false);
+  const { login, loginWithGoogle, loginWithApple, requestEmailLogin } = useAuth();
   const palette = usePaletteColors();
   const { isDark } = useTheme();
   const appleBg = isDark
@@ -59,9 +61,10 @@ export default function LoginScreen(): React.ReactNode {
     control,
     handleSubmit,
     setValue,
+    clearErrors,
     formState: { errors, isSubmitting },
   } = useForm<LoginFormValues>({
-    resolver: zodResolver(loginSchema),
+    resolver: zodResolver(byEmail ? loginSchema.extend({ password: loginSchema.shape.password.or(z.literal('')) }) : loginSchema),
     mode: 'onSubmit',
     defaultValues: { email: '', password: '' },
   });
@@ -90,6 +93,11 @@ export default function LoginScreen(): React.ReactNode {
     async (values: LoginFormValues) => {
       setLoginError('');
       try {
+        if (byEmail) {
+          await requestEmailLogin(values.email.trim());
+          router.push({ pathname: routes.verify(), params: { intent: 'login' } });
+          return;
+        }
         await login({ email: values.email.trim(), password: values.password });
       } catch (error) {
         void hapticError();
@@ -99,7 +107,7 @@ export default function LoginScreen(): React.ReactNode {
         ));
       }
     },
-    [login],
+    [login, byEmail, requestEmailLogin, router],
   );
 
   const handleDevFill = useCallback(
@@ -187,9 +195,9 @@ export default function LoginScreen(): React.ReactNode {
                     autoCapitalize="none"
                     autoComplete="username"
                     textContentType="username"
-                    returnKeyType="next"
-                    blurOnSubmit={false}
-                    onSubmitEditing={() => passwordRef.current?.focus()}
+                    returnKeyType={byEmail ? 'go' : 'next'}
+                    blurOnSubmit={byEmail}
+                    onSubmitEditing={byEmail ? handleSubmit(onSubmit) : () => passwordRef.current?.focus()}
                     className={errors.email ? 'border-danger' : ''}
                   />
                 )}
@@ -197,6 +205,11 @@ export default function LoginScreen(): React.ReactNode {
               <FormError message={errors.email?.message} />
             </View>
 
+            {byEmail ? (
+              <AppText className="text-body text-muted">
+                We’ll email you a sign-in link and a six-digit code. Use either one within 10 minutes.
+              </AppText>
+            ) : <>
             <View>
               <Controller
                 control={control}
@@ -231,15 +244,27 @@ export default function LoginScreen(): React.ReactNode {
                 Forgot Password?
               </AppText>
             </Pressable>
+            </>}
 
             <FormError message={loginError} />
 
             <Button
-              title="Log In"
+              title={byEmail ? "Send sign-in link" : "Log In"}
               onPress={handleSubmit(onSubmit)}
               variant="secondary"
               disabled={isSubmitting}
               loading={isSubmitting}
+            />
+            <Button
+              title={byEmail ? 'Use a password instead' : 'Use an email link or code'}
+              variant="ghost"
+              disabled={isSubmitting}
+              onPress={() => {
+                clearErrors();
+                setLoginError('');
+                setValue('password', '');
+                setByEmail(!byEmail);
+              }}
             />
             {phoneEnabled && <Button title="Log in with phone" variant="ghost" disabled={isSubmitting}
               onPress={() => setPhoneLogin(true)} />}

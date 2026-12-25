@@ -9,7 +9,7 @@ const EXPECTED = Object.freeze({
   bundleIdentifier: 'com.beachleague.app',
   appStoreUrl: 'https://apps.apple.com/app/id6801891670',
   displayName: 'Beach League',
-  version: '1.3.0',
+  version: '1.4.0',
   buildNumber: '1',
   googleRedirectScheme:
     'com.googleusercontent.apps.817191446075-ddkmr5ml8quamvf5258dp9tbuabfv4rc',
@@ -35,6 +35,7 @@ const EXPECTED_PRIVACY_DATA_TYPES = Object.freeze([
   'NSPrivacyCollectedDataTypeOtherUserContent',
   'NSPrivacyCollectedDataTypeUserID',
   'NSPrivacyCollectedDataTypeDeviceID',
+  'NSPrivacyCollectedDataTypeProductInteraction',
   'NSPrivacyCollectedDataTypeOtherDiagnosticData',
 ]);
 
@@ -147,19 +148,17 @@ function verifyPrivacyManifest(source) {
     fail('every collected data type must declare tracking false.');
   }
 
-  const appFunctionalityCount = countLiteral(
-    source,
-    '<string>NSPrivacyCollectedDataTypePurposeAppFunctionality</string>',
-  );
-  if (appFunctionalityCount !== EXPECTED_PRIVACY_DATA_TYPES.length) {
-    fail(
-      'every collected data type must use the approved App Functionality purpose.',
-    );
+  for (const entry of plist.parse(source).NSPrivacyCollectedDataTypes) {
+    const interaction = entry.NSPrivacyCollectedDataType === 'NSPrivacyCollectedDataTypeProductInteraction';
+    const expected = interaction ? 'Analytics' : 'AppFunctionality';
+    const purposes = entry.NSPrivacyCollectedDataTypePurposes;
+    if (purposes?.length !== 1 || purposes[0] !== `NSPrivacyCollectedDataTypePurpose${expected}`) {
+      fail('only invitation product interaction may declare Analytics. Other types require App Functionality.');
+    }
   }
 
   for (const unapprovedType of [
     'NSPrivacyCollectedDataTypePreciseLocation',
-    'NSPrivacyCollectedDataTypeProductInteraction',
     'NSPrivacyCollectedDataTypeAdvertisingData',
     'NSPrivacyCollectedDataTypeCrashData',
     'NSPrivacyCollectedDataTypePerformanceData',
@@ -315,7 +314,7 @@ function verifyReleaseConfiguration({
   );
   assertOccurrences(
     project,
-    /MARKETING_VERSION = 1\.3\.0;/g,
+    /MARKETING_VERSION = 1\.4\.0;/g,
     2,
     'unexpected native marketing version',
   );

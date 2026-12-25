@@ -126,6 +126,7 @@ async def process_job(session: AsyncSession, job: AuthDeliveryJob) -> str:
                 code.signin_address,
                 code.signin_state["link"],
                 code.code,
+                app=code.signin_state.get("client") == "app",
                 session=session,
                 idempotency_key=job.idempotency_key,
             )

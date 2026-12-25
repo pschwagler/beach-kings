@@ -1,6 +1,7 @@
 """Browser-bound, single-use email sign-in. No GET request consumes a credential."""
 
 import secrets
+from typing import Literal
 from datetime import timedelta
 
 from fastapi import HTTPException
@@ -22,6 +23,7 @@ from backend.utils.datetime_utils import utcnow
 
 
 class Start(BaseModel):
+    client: Literal["app", "web"] = "web"
     email: str = Field(max_length=254)
     eligibility_token: str | None = None
     full_name: str | None = Field(None, max_length=120)
@@ -72,6 +74,7 @@ async def issue(session: AsyncSession, email: str, payload: Start, browser_key: 
         signin_address=email,
         signin_state={
             "browser": browser_key,
+            "client": payload.client,
             "link": secrets.token_urlsafe(32),
             "account": user["id"] if user else None,
             "version": user["session_version"] if user else None,

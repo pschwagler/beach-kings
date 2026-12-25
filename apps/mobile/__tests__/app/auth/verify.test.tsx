@@ -30,12 +30,16 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => mockSearchParams,
 }));
 
+const mockVerifyEmailLogin = jest.fn();
 const mockVerifyPhone = jest.fn();
 const mockVerifyEmail = jest.fn();
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     verifyPhone: mockVerifyPhone,
     verifyEmail: mockVerifyEmail,
+    resendSignupEmail: mockSendEmailVerification,
+    verifyEmailLogin: mockVerifyEmailLogin,
+    pendingLoginEmail: 'court@example.com',
     pendingSignupEmail: 'test@example.com',
   }),
 }));
@@ -287,6 +291,25 @@ describe('VerifyScreen (email mode)', () => {
     expect(mockVerifyEmail).not.toHaveBeenCalled();
     await act(async () => fireEvent.press(screen.getByLabelText('Verify my email')));
     expect(mockVerifyEmail).toHaveBeenCalledWith('test@example.com', 'b'.repeat(43));
+  });
+
+  it('uses only a pending login for an incoming sign-in link', async () => {
+    mockSearchParams = { loginLink: 'x'.repeat(43), email: 'other@example.com' };
+    const screen = render(<VerifyScreen />);
+    expect(screen.getByText('court@example.com')).toBeTruthy();
+    expect(mockVerifyEmailLogin).not.toHaveBeenCalled();
+    await act(async () => fireEvent.press(screen.getByLabelText('Sign in')));
+    expect(mockVerifyEmailLogin).toHaveBeenCalledWith('x'.repeat(43));
+    expect(mockVerifyEmail).not.toHaveBeenCalled();
+  });
+
+  it('routes pasted codes to the sign-in endpoint', async () => {
+    mockSearchParams = { intent: 'login' };
+    const screen = render(<VerifyScreen />);
+    fireEvent.changeText(screen.getByLabelText('6-digit email code'), '012 345');
+    fireEvent.press(screen.getByLabelText('Sign in with code'));
+    await waitFor(() => expect(mockVerifyEmailLogin).toHaveBeenCalledWith('012345'));
+    expect(mockVerifyEmail).not.toHaveBeenCalled();
   });
 
   it('accepts an entire pasted email code in one field', async () => {

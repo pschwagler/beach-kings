@@ -1,8 +1,8 @@
 # Beach League privacy inventory
 
-> Status: approved repository baseline for IOS-005
-> Inventory date: 2026-11-22
-> Applies to: Beach League iOS 1.1.0 and the production API
+> Status: release candidate for IOS-005 review
+> Inventory date: 2026-12-25
+> Applies to: Beach League iOS 1.4.0 and the production API
 > Tracking: no advertising tracking, data-broker sharing, or cross-company
 > tracking
 
@@ -35,6 +35,7 @@ is linked to the user unless the row says otherwise.
 | Other User Content | Profile attributes, court reviews, captions, court edit suggestions, reports, report reasons, appeals, session notes, and scoresheet correction instructions | User-requested features, community safety, and dispute handling | PostgreSQL, expiring Redis scoresheet drafts, and restricted evidence storage; OpenAI for requested scoresheet corrections and minimized safety classification | Primary content is deleted with the account where promised; moderation evidence up to 180 days after closure and content-free audit metadata for one year |
 | User ID | Internal user/player IDs, Apple/Google subject identifiers, authentication-provider type | Authentication, authorization, account linking, security, and record ownership | PostgreSQL; Apple and Google during federated authentication | Provider and ordinary account identifiers are deleted on permanent deletion; deleted-player database row remains only for referential integrity and is not exposed through ordinary APIs |
 | Device ID | Random installation ID and Expo push token | Registering a specific installation for notifications and preventing delivery after logout/account switch | PostgreSQL; Expo Push Service and Apple Push Notification service | Removed or reassigned on logout/account switch, removed when invalid, and deleted with the account |
+| Product Interaction | First observed platform (app or web) and times for invite opening, auth start, successful sign-in, email verification and claim | **Analytics** to identify where people stop accepting invitations | PostgreSQL, on the invitation itself | Retained with the invite, deleted when that record is deleted |
 | Other Diagnostic Data | Request time, route, response status, IP address, and sanitized error category in operational logs | Security, abuse prevention, uptime, and troubleshooting | Application/hosting logs | Up to 30 days. The release owner must verify this production-provider setting; do not intentionally log tokens, message bodies, contact details, exact coordinates, or photo URLs |
 
 ## Transient and on-device data

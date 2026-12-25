@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import { CheckCircle, AlertTriangle, AlertCircle } from 'lucide-react';
 import { useAuth } from '../../../src/contexts/AuthContext';
 import { useAuthModal } from '../../../src/contexts/AuthModalContext';
-import { getInviteDetails, claimInvite } from '../../../src/services/api';
+import { getInviteDetails, claimInvite, recordInviteProgress } from '../../../src/services/api';
 import { useApp } from '../../../src/contexts/AppContext';
 import NavBar from '../../../src/components/layout/NavBar';
 import { Button } from '../../../src/components/ui/UI';
@@ -52,6 +52,7 @@ function InviteLanding({ token }: { token: string }) {
     try {
       setPageState('loading');
       const data = await getInviteDetails(token);
+      if (data.status === 'pending') void recordInviteProgress(token, 'opened');
       setInvite(data);
       setPageState('loaded');
     } catch (err: any) {
@@ -97,8 +98,12 @@ function InviteLanding({ token }: { token: string }) {
    */
   const noOpVerifySuccess = useCallback(() => {}, []);
 
-  const handleSignUp = () => openAuthModal('sign-up', noOpVerifySuccess);
-  const handleSignIn = () => openAuthModal('sign-in', noOpVerifySuccess);
+  const startAuth = (mode: 'sign-up' | 'sign-in') => {
+    void recordInviteProgress(token, 'started');
+    openAuthModal(mode, noOpVerifySuccess);
+  };
+  const handleSignUp = () => startAuth('sign-up');
+  const handleSignIn = () => startAuth('sign-in');
 
   // --- Claim handler ---
   const handleClaim = async () => {
